@@ -18,12 +18,13 @@ jobs:
           file=~/.dory2/dory2-4b-8bit/tokenizer.json; mkdir -p "$(dirname "$file")"
           curl -fsSL --retry 5 --retry-all-errors -o "$file" "https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16/resolve/$(of 'revision =')/tokenizer.json"
           echo "$(of '"tokenizer.json", [0-9_]*,')  $file" | shasum -a 256 -c
-      # The tests that need the 4 GB model skip themselves here. All others run: tokenizer, prompts, guided JSON, and every API over real HTTP.
+      # The tests that need the model skip themselves: the GPU of GitHub's virtual Macs cannot run it. `swift test` on a real Mac runs them.
+      # All others run: GPU code compiles, tokenizer, prompts, guided JSON, and every API over real HTTP.
       - name: Tests, with a check for data races
         run: swift test --sanitize=thread
       - name: Tests of the optimized program, with a check for memory errors
         run: swift test -c release --sanitize=address -Xswiftc -enable-testing
-  oldest:                                                           # the README promises Xcode 26 or later
+  promises:                                                         # of the README: Xcode 26 or later, the example for apps, iOS 17
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -31,3 +32,9 @@ jobs:
       - run: sudo xcode-select --switch /Applications/Xcode_26.0.1.app && swift --version
       - run: swift build -c release
       - run: swift test
+      - name: The example for apps
+        run: |
+          sed -n '/^import DoryKit/,/^```/{/^```/!p;}' README.md > main.swift && test -s main.swift
+          swiftc -typecheck -target arm64-apple-macos14.0 -I "$(dirname "$(find .build -name DoryKit.swiftmodule | head -1)")" main.swift
+      - name: The libraries for iOS 17
+        run: swift build --target DoryServer --triple arm64-apple-ios17.0 --sdk "$(xcrun --sdk iphoneos --show-sdk-path)" --scratch-path .build/ios
