@@ -1,0 +1,14 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift --version
+      - run: swift build -c release
+      # The tests that need the 4 GB model skip themselves here. All others run: tokenizer, prompts, guided JSON, and every API over real HTTP.
+      - run: swift test

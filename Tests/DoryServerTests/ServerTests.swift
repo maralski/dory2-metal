@@ -1,0 +1,209 @@
+// Copyright 2026 Peter Marelas
+// SPDX-License-Identifier: Apache-2.0
+import DoryKit
+import Foundation
+import Network
+import Testing
+@testable import DoryServer
+
+/// Stands in for the model, so that these tests need no weights. It says what it was asked, and does what the last message tells it to.
+final class Echo: Backend, @unchecked Sendable {
+    private let lock = NSLock(); private var _last: Assistant.Request?, _stopped = false
+    var last: Assistant.Request { lock.withLock { _last! } }
+    var stopped: Bool { lock.withLock { _stopped } }
+    let context = 1000
+    func tokens(of r: Assistant.Request) -> [Int] { Array(repeating: 100, count: 7) }
+    func text(of tokens: [Int]) -> String { tokens.map { "<\($0)>" }.joined() }
+    func respond(to r: Assistant.Request) -> AsyncThrowingStream<Assistant.Output, Error> {
+        lock.withLock { _last = r; _stopped = false }
+        let q: String = switch r.input { case .conversation(let m): m.last!.text; case .text(let s): s }
+        return AsyncThrowingStream { out in
+            var a = Answer(); a.promptTokens = 7; a.reused = 3; a.tokens = [20, 21, 13, 22, 23]; a.seconds = 0.1; a.promptSeconds = 0.05
+            if q == "too long" { return out.finish(throwing: DoryError.tooLong(tokens: 2000, limit: 1000)) }
+            if q == "forever" { let t = Task { while !Task.isCancelled { out.yield(.text("on and ")); try? await Task.sleep(nanoseconds: 5_000_000) }; self.lock.withLock { self._stopped = true }; out.finish() }; out.onTermination = { _ in t.cancel() }; return }
+            if r.think, case .conversation = r.input { out.yield(.reasoning("Let me ")); out.yield(.reasoning("think.")) }
+            if q == "call" { out.yield(.call(ToolCall(id: "call_1", name: "add", arguments: ["a": 1, "b": "zwei"]))); out.yield(.call(ToolCall(id: "call_2", name: "now", arguments: [:]))); out.yield(.done(.calls, a)); return out.finish() }
+            out.yield(.text("You said: ")); out.yield(.text(q + " 🙂")); out.yield(.done(q == "limit" ? .limit : q == "stop" ? .stop("END") : .end, a)); out.finish()
+        }
+    }
+}
+
+@Suite struct ServerTests {
+    let echo = Echo()
+    struct Got { let status: Int, headers: [String: String], body: Data; var json: JSON { (try? JSON(parsing: String(decoding: body, as: UTF8.self))) ?? nil }; var text: String { String(decoding: body, as: UTF8.self) }
+        /// The events of a stream, as (name, data)
+        var events: [(String?, JSON)] { text.components(separatedBy: "\n\n").filter { !$0.isEmpty }.compactMap { e in var name: String?, data = ""; for l in e.components(separatedBy: "\n") { if l.hasPrefix("event: ") { name = String(l.dropFirst(7)) } else if l.hasPrefix("data: ") { data = String(l.dropFirst(6)) } }; return data == "[DONE]" ? ("DONE", nil) : (name, (try? JSON(parsing: data)) ?? "broken") } }
+    }
+    func with<T>(_ s: DoryServer.Settings = .init(), _ f: (URL) async throws -> T) async throws -> T { var s = s; s.port = 0; let server = try DoryServer(echo, s), port = try await server.start(); defer { server.stop() }; return try await f(URL(string: "http://127.0.0.1:\(port)")!) }
+    func get(_ u: URL, _ path: String, method: String = "GET", _ headers: [String: String] = [:], body: String? = nil) async throws -> Got {
+        var r = URLRequest(url: URL(string: path, relativeTo: u)!); r.httpMethod = method; r.httpBody = body.map { Data($0.utf8) }; for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        let (d, a) = try await URLSession.shared.data(for: r), h = a as! HTTPURLResponse; return Got(status: h.statusCode, headers: Dictionary(uniqueKeysWithValues: h.allHeaderFields.map { (($0.key as! String).lowercased(), $0.value as! String) }), body: d)
+    }
+    func post(_ path: String, _ body: JSON, _ headers: [String: String] = [:]) async throws -> Got { try await with { try await get($0, path, method: "POST", headers.merging(["Content-Type": "application/json"]) { a, _ in a }, body: body.compact) } }
+    func user(_ s: JSON) -> JSON { [["role": "user", "content": s]] }
+    static let tool: JSON = ["type": "function", "function": ["name": "add", "description": "Adds", "parameters": ["type": "object", "properties": ["a": ["type": "integer"]]]]]
+
+    // MARK: OpenAI, Chat Completions
+
+    @Test func chat() async throws {
+        let x = try await post("/v1/chat/completions", ["model": "dory2-4b", "messages": user("hi")]).json, m = x["choices"]?.array?[0]["message"]
+        #expect(m?["content"] == "You said: hi 🙂"); #expect(m?["reasoning_content"] == "Let me think."); #expect(x["choices"]?.array?[0]["finish_reason"] == "stop"); #expect(x["object"] == "chat.completion")
+        #expect(x["usage"]?["prompt_tokens"] == 7); #expect(x["usage"]?["prompt_tokens_details"]?["cached_tokens"] == 3); #expect(x["usage"]?["completion_tokens_details"]?["reasoning_tokens"] == 3); #expect(x["usage"]?["total_tokens"] == 12)
+    }
+    @Test func chatStream() async throws {
+        let r = try await post("/v1/chat/completions", ["model": "dory2-4b-k2", "messages": user("hi"), "stream": true, "stream_options": ["include_usage": true]]), e = r.events; #expect(r.headers["content-type"]?.hasPrefix("text/event-stream") == true); #expect(echo.last.loops == 2)
+        let d = e.compactMap { $0.1["choices"]?.array?.first?["delta"] }; #expect(d.first?["role"] == "assistant"); #expect(d.compactMap { $0["content"]?.string }.joined() == "You said: hi 🙂"); #expect(d.compactMap { $0["reasoning_content"]?.string }.joined() == "Let me think.")
+        #expect(e.last?.0 == "DONE"); #expect(e[e.count - 2].1["usage"]?["total_tokens"] == 12); #expect(e[e.count - 3].1["choices"]?.array?[0]["finish_reason"] == "stop"); #expect(Set(e.dropLast().compactMap { $0.1["id"]?.string }).count == 1)
+    }
+    @Test func chatCallsTools() async throws {
+        let whole = try await post("/v1/chat/completions", ["messages": user("call"), "tools": [ServerTests.tool]]).json["choices"]?.array?[0], calls = whole?["message"]?["tool_calls"]?.array
+        #expect(whole?["finish_reason"] == "tool_calls"); #expect(whole?["message"]?["content"] == .null); #expect(calls?.count == 2); #expect(calls?[0]["function"]?["arguments"] == #"{"a":1,"b":"zwei"}"#); #expect(calls?[1]["function"]?["arguments"] == "{}"); #expect(echo.last.tools.first?.name == "add")
+        let parts = try await post("/v1/chat/completions", ["messages": user("call"), "tools": [ServerTests.tool], "stream": true]).events.flatMap { $0.1["choices"]?.array?.first?["delta"]?["tool_calls"]?.array ?? [] }
+        #expect(parts.map { $0["index"]?.int } == [0, 1]); #expect(parts[0]["id"] == "call_1"); #expect(parts[1]["function"]?["name"] == "now")
+    }
+    @Test func chatReadsAConversation() async throws {
+        let talk: JSON = [["role": "developer", "content": "Be kind."], ["role": "user", "content": [["type": "text", "text": "a"], ["type": "text", "text": "b"]]],
+                          ["role": "assistant", "content": nil, "reasoning_content": "hm", "tool_calls": [["id": "x", "type": "function", "function": ["name": "add", "arguments": "{\"a\": 1.50}"]]]], ["role": "tool", "tool_call_id": "x", "content": "3"], ["role": "user", "content": "thanks"]]
+        _ = try await post("/v1/chat/completions", ["messages": talk, "temperature": 0, "top_p": 0.5, "seed": 7, "max_tokens": 5, "stop": "END", "logit_bias": ["5": -100], "frequency_penalty": 1, "vllm_xargs": ["num_loops": 3], "chat_template_kwargs": ["enable_thinking": false]])
+        guard case .conversation(let m) = echo.last.input else { Issue.record(); return }; let r = echo.last
+        #expect(m.map(\.role) == [.system, .user, .assistant, .tool, .user]); #expect(m[1].text == "ab"); #expect(m[2].reasoning == "hm"); #expect(m[2].calls[0].arguments.compact == #"{"a":1.50}"#); #expect(m[3].text == "3")
+        #expect(r.sampling.temperature == 0); #expect(r.sampling.topP == 0.5); #expect(r.sampling.seed == 7); #expect(r.limit == 5); #expect(r.stop == ["END"]); #expect(r.sampling.bias == [5: -100]); #expect(r.sampling.frequencyPenalty == 1); #expect(r.loops == 3); #expect(!r.think)
+    }
+    @Test(arguments: [([:], 8192), (["thinking_budget": 500], 500), (["thinking_budget": 100_000], 8192), (["thinking_budget_tokens": -1], 8192), (["reasoning": ["max_tokens": 9]], 9), (["thinking": ["type": "enabled", "budget_tokens": 1024]], 1024), (["chat_template_kwargs": ["thinking_budget": 7]], 7)] as [(JSON, Int)])
+    func reasoningEndsWhereAsked(_ x: (JSON, Int)) async throws {
+        for path in ["/v1/chat/completions", "/v1/messages"] { _ = try await post(path, .object([.init("max_tokens", 9), .init("messages", user("hi"))] + x.0.object!)); #expect(echo.last.mostReasoning == x.1) }
+        var s = DoryServer.Settings(); s.mostReasoning = nil; try await with(s) { _ = try await get($0, "/api/chat", method: "POST", ["Content-Type": "application/json"], body: #"{"messages": [{"role": "user", "content": "hi"}], "stream": false}"#) }; #expect(echo.last.mostReasoning == nil)
+    }
+    @Test(arguments: [("none", false, false), ("low", true, true), ("high", true, false)]) func chatThinksAsMuchAsAsked(_ x: (String, Bool, Bool)) async throws { _ = try await post("/v1/chat/completions", ["messages": user("hi"), "reasoning_effort": .string(x.0)]); #expect(echo.last.think == x.1); #expect(echo.last.briefly == x.2) }
+    @Test(arguments: [["reasoning": ["enabled": false]], ["reasoning": ["effort": "none"]], ["thinking": ["type": "disabled"]], ["enable_thinking": false], ["chat_template_kwargs": ["enable_thinking": false]]] as [JSON]) func chatKnowsManyWaysToTurnThinkingOff(_ x: JSON) async throws {
+        _ = try await post("/v1/chat/completions", .object([.init("messages", user("hi"))] + x.object!)); #expect(!echo.last.think)
+    }
+    @Test func chatChoosesTools() async throws {
+        let two: JSON = [ServerTests.tool, ["type": "function", "function": ["name": "now"]]]
+        for (c, want, count) in [("auto", Prompt.Call.free, 2), ("none", .free, 0), ("required", .some, 2), (["type": "function", "function": ["name": "now"]], .function("now"), 2)] as [(JSON, Prompt.Call, Int)] { _ = try await post("/v1/chat/completions", ["messages": user("hi"), "tools": two, "tool_choice": c]); #expect(echo.last.call == want); #expect(echo.last.tools.count == count) }
+        #expect(try await post("/v1/chat/completions", ["messages": user("hi"), "tools": two, "tool_choice": ["type": "function", "function": ["name": "nope"]]]).status == 400)
+    }
+    @Test func chatRefusesWhatItCannotDo() async throws {
+        let cases: [(JSON, Int)] = [(["messages": []], 400), (["model": "gpt-4o", "messages": user("hi")], 404), (["messages": user("hi"), "n": 2], 400), (["messages": user("hi"), "temperature": "hot"], 400), (["messages": user([["type": "image_url", "image_url": ["url": "x"]]])], 400), (["messages": user("too long")], 400), (["messages": user("hi"), "loops": 5], 400), (["messages": user("hi"), "response_format": ["type": "xml"]], 400)]
+        for (body, status) in cases { for stream in [false, true] { var b = body; if stream { b = .object(body.object! + [.init("stream", true)]) }; let r = try await post("/v1/chat/completions", b); #expect(r.status == status, "\(body.compact)"); #expect(r.json["error"]?["message"]?.string?.isEmpty == false) } }
+        #expect(try await post("/v1/chat/completions", ["messages": user("too long")]).json["error"]?["code"] == "context_length_exceeded")
+    }
+
+    // MARK: OpenAI, Completions and Responses
+
+    @Test func completions() async throws {
+        let x = try await post("/v1/completions", ["prompt": "Once", "echo": true]).json; #expect(x["choices"]?.array?[0]["text"] == "OnceYou said: Once 🙂"); #expect(x["object"] == "text_completion"); #expect(echo.last.limit == 16)
+        #expect(try await post("/v1/completions", ["prompt": ["a", "b"]]).json["choices"]?.array?.map { $0["text"] } == ["You said: a 🙂", "You said: b 🙂"]); #expect(try await post("/v1/completions", ["prompt": [5, 6]]).json["choices"]?.array?[0]["text"] == "You said: <5><6> 🙂")
+        let e = try await post("/v1/completions", ["prompt": "Once", "stream": true]).events; #expect(e.compactMap { $0.1["choices"]?.array?.first?["text"]?.string }.joined() == "You said: Once 🙂"); #expect(e.last?.0 == "DONE"); #expect(try await post("/v1/completions", ["prompt": "a", "suffix": "b"]).status == 400)
+    }
+    @Test func responses() async throws {
+        let x = try await post("/v1/responses", ["model": "dory2-4b", "input": "hi", "instructions": "Be brief."]).json, out = x["output"]?.array; #expect(x["status"] == "completed"); #expect(out?.map { $0["type"] } == ["reasoning", "message"]); #expect(out?[1]["content"]?.array?[0]["text"] == "You said: hi 🙂"); #expect(x["usage"]?["output_tokens_details"]?["reasoning_tokens"] == 3)
+        guard case .conversation(let m) = echo.last.input else { Issue.record(); return }; #expect(m.map(\.role) == [.system, .user]); let cut = try await post("/v1/responses", ["input": "limit"]).json; #expect(cut["status"] == "incomplete"); #expect(cut["incomplete_details"]?["reason"] == "max_output_tokens")
+    }
+    @Test func responsesGoOn() async throws {
+        try await with { (u: URL) async throws -> Void in
+            let h = ["Content-Type": "application/json"], tools: JSON = [["type": "function", "name": "add", "parameters": ["type": "object"]], ["type": "web_search"]]
+            let a = try await get(u, "/v1/responses", method: "POST", h, body: (["input": "call", "instructions": "One.", "tools": tools] as JSON).compact).json, id = a["id"]!.string!; #expect(a["output"]?.array?.map { $0["type"] } == ["reasoning", "function_call", "function_call"]); #expect(echo.last.tools.map(\.name) == ["add"])
+            _ = try await get(u, "/v1/responses", method: "POST", h, body: (["previous_response_id": .string(id), "instructions": "Two.", "input": [["type": "function_call_output", "call_id": "call_1", "output": "3"]]] as JSON).compact)
+            guard case .conversation(let m) = echo.last.input else { Issue.record(); return }; #expect(m.map(\.role) == [.system, .user, .assistant, .tool]); #expect(m[0].text == "Two."); #expect(m[2].calls.count == 2); #expect(m[2].reasoning == "Let me think."); #expect(m[3].text == "3")
+            #expect(try await get(u, "/v1/responses/\(id)").json == a); #expect(try await get(u, "/v1/responses/resp_no").status == 404)
+        }
+    }
+    @Test func responsesReadItems() async throws {
+        let items: JSON = [["type": "message", "role": "developer", "content": "D"], ["role": "user", "content": [["type": "input_text", "text": "q"]]], ["type": "reasoning", "summary": [["type": "summary_text", "text": "R"]]], ["type": "message", "role": "assistant", "content": [["type": "output_text", "text": "A"]]], ["type": "function_call", "call_id": "c", "name": "add", "arguments": "{}"], ["type": "function_call_output", "call_id": "c", "output": [["type": "input_text", "text": "4"]]], ["role": "user", "content": "hi"]]
+        _ = try await post("/v1/responses", ["input": items, "text": ["format": ["type": "json_schema", "name": "x", "schema": ["type": "object"]]], "reasoning": ["effort": "low"]])
+        guard case .conversation(let m) = echo.last.input else { Issue.record(); return }; #expect(m.map(\.role) == [.system, .user, .assistant, .tool, .user]); #expect(m[2].reasoning == "R"); #expect(m[2].text == "A"); #expect(m[2].calls.first?.name == "add"); #expect(m[3].text == "4"); #expect(echo.last.briefly); #expect(echo.last.format != nil)
+    }
+    @Test func responsesStream() async throws {
+        let e = try await post("/v1/responses", ["input": "hi", "stream": true]).events; #expect(e.allSatisfy { $0.0 == $0.1["type"]?.string }); #expect(e.map { $0.1["sequence_number"]?.int } == Array(0..<e.count))
+        #expect(e.map { $0.0! } == ["created", "in_progress", "output_item.added", "content_part.added", "reasoning_text.delta", "reasoning_text.delta", "reasoning_text.done", "content_part.done", "output_item.done", "output_item.added", "content_part.added", "output_text.delta", "output_text.delta", "output_text.done", "content_part.done", "output_item.done", "completed"].map { "response." + $0 })
+        #expect(e.last?.1["response"]?["output"]?.array?[1]["content"]?.array?[0]["text"] == "You said: hi 🙂"); let c = try await post("/v1/responses", ["input": "call", "stream": true, "tools": [["type": "function", "name": "add"]]]).events
+        #expect(c.filter { $0.0 == "response.function_call_arguments.done" }.map { $0.1["arguments"] } == [#"{"a":1,"b":"zwei"}"#, "{}"]); #expect(c.filter { $0.0 == "response.output_item.done" }.map { $0.1["output_index"]?.int } == [0, 1, 2])
+    }
+
+    @Test func responsesSummarise() async throws {
+        let ask: [JSON.Member] = [.init("input", "hi"), .init("reasoning", ["summary": "auto"]), .init("include", ["reasoning.encrypted_content"]), .init("store", false)]
+        let e = try await post("/v1/responses", .object(ask + [.init("stream", true)])).events, names = e.map { $0.0! }; #expect(!names.contains { $0.contains("reasoning_text") }); #expect(e.map { $0.1["sequence_number"]?.int } == Array(0..<e.count))
+        #expect(names[2...8] == ["response.output_item.added", "response.reasoning_summary_part.added", "response.reasoning_summary_text.delta", "response.reasoning_summary_text.delta", "response.reasoning_summary_text.done", "response.reasoning_summary_part.done", "response.output_item.done"][...])
+        var item = try await post("/v1/responses", .object(ask)).json["output"]!.array![0]; #expect(item["summary"]?.array?[0]["text"] == "Let me think."); #expect(item == e[8].1["item"].map { .object($0.object!.map { $0.key == "id" ? .init("id", item["id"]!) : $0 }) })
+        item = .object(item.object!.map { $0.key == "summary" ? .init("summary", []) : $0 }); _ = try await post("/v1/responses", ["input": [["role": "user", "content": "q"], item, ["role": "assistant", "content": "A"], ["role": "user", "content": "hi"]]])
+        guard case .conversation(let m) = echo.last.input else { Issue.record(); return }; #expect(m[1].reasoning == "Let me think."); #expect(m[1].text == "A")
+    }
+
+    // MARK: Anthropic
+
+    @Test func messages() async throws {
+        let x = try await post("/v1/messages", ["model": "dory2-4b", "max_tokens": 50, "system": [["type": "text", "text": "S", "cache_control": ["type": "ephemeral"]]], "messages": user("hi"), "thinking": ["type": "enabled", "budget_tokens": 1024]]).json
+        #expect(x["content"]?.array?.map { $0["type"] } == ["thinking", "text"]); #expect(x["content"]?.array?[1]["text"] == "You said: hi 🙂"); #expect(x["stop_reason"] == "end_turn"); #expect(x["usage"]?["input_tokens"] == 4); #expect(x["usage"]?["cache_read_input_tokens"] == 3)
+        let plain = try await post("/v1/messages", ["max_tokens": 50, "messages": user("stop"), "stop_sequences": ["END"]]).json; #expect(plain["content"]?.array?.count == 1); #expect(plain["stop_reason"] == "stop_sequence"); #expect(plain["stop_sequence"] == "END"); #expect(!echo.last.think); #expect(echo.last.stop == ["END"])
+        let no = try await post("/v1/messages", ["messages": user("hi")]); #expect(no.status == 400); #expect(no.json["type"] == "error"); #expect(no.json["error"]?["type"] == "invalid_request_error"); #expect(try await post("/v1/messages/count_tokens", ["messages": user("hi")]).json == ["input_tokens": 7])
+    }
+    @Test func messagesWithTools() async throws {
+        let talk: JSON = [["role": "user", "content": "q"], ["role": "assistant", "content": [["type": "thinking", "thinking": "T", "signature": ""], ["type": "text", "text": "A"], ["type": "tool_use", "id": "t1", "name": "add", "input": ["a": 1]]]], ["role": "user", "content": [["type": "tool_result", "tool_use_id": "t1", "content": [["type": "text", "text": "2"]]], ["type": "tool_result", "tool_use_id": "t2", "is_error": true, "content": "bad"], ["type": "text", "text": "call"]]]]
+        let x = try await post("/v1/messages", ["max_tokens": 50, "messages": talk, "tools": [["name": "add", "description": "Adds", "input_schema": ["type": "object"]]], "tool_choice": ["type": "any"]]).json
+        guard case .conversation(let m) = echo.last.input else { Issue.record(); return }; #expect(m.map(\.role) == [.user, .assistant, .tool, .tool, .user]); #expect(m[1].reasoning == "T"); #expect(m[1].calls[0].arguments == ["a": 1]); #expect(m[3].text == "Error: bad"); #expect(echo.last.call == .function("add"))
+        #expect(x["stop_reason"] == "tool_use"); #expect(x["content"]?.array?.map { $0["type"] } == ["tool_use", "tool_use"]); #expect(x["content"]?.array?[0]["input"] == ["a": 1, "b": "zwei"])
+    }
+    @Test func messagesStream() async throws {
+        let e = try await post("/v1/messages", ["max_tokens": 50, "messages": user("call"), "stream": true, "thinking": ["type": "adaptive"], "tools": [["name": "add", "input_schema": [:]]]]).events; #expect(e.allSatisfy { $0.0 == $0.1["type"]?.string })
+        #expect(e.map { $0.0! } == ["message_start", "content_block_start", "content_block_delta", "content_block_delta", "content_block_delta", "content_block_stop", "content_block_start", "content_block_delta", "content_block_stop", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"])
+        #expect(e.filter { $0.0 == "content_block_start" }.map { $0.1["index"]?.int } == [0, 1, 2]); #expect(e[7].1["delta"]?["partial_json"] == #"{"a":1,"b":"zwei"}"#); #expect(e[12].1["delta"]?["stop_reason"] == "tool_use"); #expect(e[12].1["usage"]?["output_tokens"] == 5)
+    }
+
+    // MARK: Ollama
+
+    @Test func ollama() async throws {
+        let r = try await post("/api/chat", ["model": "dory2-4b:latest", "messages": user("hi"), "options": ["num_predict": 9, "temperature": 0.5, "stop": ["X"]]]), lines = r.text.split(separator: "\n").map { try! JSON(parsing: String($0)) }; #expect(r.headers["content-type"] == "application/x-ndjson")
+        #expect(lines.compactMap { $0["message"]?["content"]?.string }.joined() == "You said: hi 🙂"); #expect(lines.compactMap { $0["message"]?["thinking"]?.string }.joined() == "Let me think."); #expect(lines.last?["done"] == true); #expect(lines.last?["eval_count"] == 5); #expect(lines.dropLast().allSatisfy { $0["done"] == false }); #expect(echo.last.limit == 9); #expect(echo.last.stop == ["X"])
+        let c = try await post("/api/chat", ["messages": user("call"), "tools": [ServerTests.tool], "stream": false, "think": false]).json; #expect(c["message"]?["tool_calls"]?.array?[0]["function"]?["arguments"] == ["a": 1, "b": "zwei"]); #expect(!echo.last.think)
+        #expect(try await post("/api/generate", ["prompt": "hi", "system": "S", "stream": false, "format": "json"]).json["response"] == "You said: hi 🙂"); #expect(echo.last.format != nil); _ = try await post("/api/generate", ["prompt": "hi", "raw": true, "stream": false]); if case .text(let s) = echo.last.input { #expect(s == "hi") } else { Issue.record() }
+        #expect(try await post("/api/chat", ["model": "llama3", "messages": user("hi")]).json["error"]?.string?.contains("llama3") == true); #expect(try await post("/api/show", ["model": "dory2-4b"]).json["capabilities"]?.array?.contains("tools") == true)
+        try await with { (u: URL) async throws -> Void in #expect(try await get(u, "/api/tags").json["models"]?.array?.first?["name"] == "dory2-4b:latest"); #expect(try await get(u, "/api/version").json["version"] != nil); #expect(try await get(u, "/api/ps").json["models"]?.array?.count == 1) }
+    }
+
+    // MARK: HTTP
+
+    @Test func listsModels() async throws { var s = DoryServer.Settings(); s.aliases = ["gpt-4o"]; try await with(s) { (u: URL) async throws -> Void in #expect(try await get(u, "/v1/models").json["data"]?.array?.count == 5); #expect(try await get(u, "/v1/models/dory2-4b-k4").status == 200); #expect(try await get(u, "/v1/models/x").status == 404); #expect(try await get(u, "/v1/models/gpt-4o").status == 200); #expect(try await get(u, "/nothing").status == 404); #expect(try await get(u, "/v1/chat/completions").status == 405); #expect(try await get(u, "/health").json == ["status": "ok"]); #expect(try await get(u, "/", method: "HEAD").status == 200) } }
+    @Test(arguments: ["/v1/v1/chat/completions", "/chat/completions", "/v1/chat/completions/"]) func forgivesAddresses(_ path: String) async throws { #expect(try await post(path, ["messages": user("hi")]).status == 200); #expect(API.path("/") == "/"); #expect(API.path("/v1/api/chat") == "/api/chat") }
+    @Test func asksForTheKey() async throws {
+        var s = DoryServer.Settings(); s.key = "secret"
+        try await with(s) { (u: URL) async throws -> Void in #expect(try await get(u, "/v1/models").status == 401); #expect(try await get(u, "/v1/models", ["Authorization": "Bearer wrong!"]).status == 401); #expect(try await get(u, "/v1/models", ["Authorization": "Bearer secret"]).status == 200); #expect(try await get(u, "/v1/models", ["x-api-key": "secret"]).status == 200); #expect(try await get(u, "/health").status == 200) }
+    }
+    @Test func keepsStrangePagesOut() async throws {
+        var s = DoryServer.Settings(); s.origins = ["https://chat.example"]
+        try await with(s) { (u: URL) async throws -> Void in
+            #expect(try await get(u, "/v1/models", ["Origin": "https://evil.example"]).status == 403); #expect(try await get(u, "/v1/models", ["Origin": "https://localhost.evil.example"]).status == 403); #expect(try await get(u, "/v1/models", ["Origin": "null"]).status == 403)
+            for o in ["http://localhost:3000", "https://chat.example", "app://obsidian.md"] { #expect(try await get(u, "/v1/models", ["Origin": o]).headers["access-control-allow-origin"] == o) }
+            let p = try await get(u, "/v1/chat/completions", method: "OPTIONS", ["Origin": "http://localhost:3000", "Access-Control-Request-Headers": "authorization,content-type"]); #expect(p.status == 204); #expect(p.headers["access-control-allow-headers"] == "authorization,content-type")
+        }
+    }
+    @Test func refusesBrokenBodies() async throws { try await with { (u: URL) async throws -> Void in for b in ["", "{", "[1]", "nothing"] { let r = try await get(u, "/v1/chat/completions", method: "POST", body: b); #expect(r.status == 400, "\(b)") } } }
+    @Test func stopsTheModelWhenTheClientLeaves() async throws {
+        try await with { (u: URL) async throws -> Void in
+            var r = URLRequest(url: URL(string: "/v1/chat/completions", relativeTo: u)!); r.httpMethod = "POST"; r.httpBody = Data((["messages": user("forever"), "stream": true] as JSON).compact.utf8)
+            let s = URLSession(configuration: .ephemeral), (bytes, _) = try await s.bytes(for: r); var n = 0; for try await _ in bytes.lines { n += 1; if n > 5 { break } }; s.invalidateAndCancel()
+            for _ in 0..<200 where !echo.stopped { try await Task.sleep(nanoseconds: 10_000_000) }; #expect(echo.stopped)
+            r.httpBody = Data((["messages": user("forever")] as JSON).compact.utf8); let q = r, t = Task { try await URLSession.shared.data(for: q) }; try await Task.sleep(nanoseconds: 200_000_000); #expect(!echo.stopped); t.cancel()          // also if it waits for the whole answer
+            for _ in 0..<200 where !echo.stopped { try await Task.sleep(nanoseconds: 10_000_000) }; #expect(echo.stopped)
+        }
+    }
+    /// What arrives for bytes sent as they are, in the given parts.
+    func raw(_ u: URL, _ parts: [String]) async throws -> String {
+        let c = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: UInt16(u.port!))!, using: .tcp); c.start(queue: .global()); defer { c.cancel() }
+        for p in parts { c.send(content: Data(p.utf8), completion: .idempotent); try await Task.sleep(nanoseconds: 30_000_000) }
+        var all = Data(); while true { let (d, end): (Data?, Bool) = await withCheckedContinuation { k in c.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { d, _, e, x in k.resume(returning: (d, e || x != nil)) } }; if let d { all += d }; if end { return String(decoding: all, as: UTF8.self) } }
+    }
+    @Test func readsHTTPInPieces() async throws {
+        try await with { (u: URL) async throws -> Void in
+            let body = (["messages": user("ünïcode")] as JSON).compact, n = body.utf8.count, half = String(body.prefix(20)), rest = String(body.dropFirst(20))
+            #expect(try await raw(u, ["POST /v1/chat/comple", "tions HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Le", "ngth: \(n)\r\n\r\n" + half, rest]).contains("You said: ünïcode"))
+            #expect(try await raw(u, ["POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n\(String(half.utf8.count, radix: 16))\r\n\(half)\r\n", "\(String(rest.utf8.count, radix: 16));x=y\r\n\(rest)\r\n0\r\n\r\n"]).contains("You said: ünïcode"))
+            let two = try await raw(u, ["GET /health HTTP/1.1\r\nHost: x\r\n\r\nGET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"]); #expect(two.components(separatedBy: "HTTP/1.1 200").count == 3)           // two at once
+            #expect(try await raw(u, ["GET /health HTTP/1.0\r\n\r\n"]).contains("200")); #expect(try await raw(u, ["nonsense\r\n\r\n"]).contains("400")); #expect(try await raw(u, ["POST /v1/messages HTTP/1.1\r\nContent-Length: 99999999999\r\n\r\n"]).contains("413"))
+            #expect(try await raw(u, ["POST /v1/messages HTTP/1.1\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n"]).contains("400")); #expect(try await raw(u, ["GET / HTTP/1.1\r\nX: " + String(repeating: "a", count: 70_000) + "\r\n\r\n"]).contains("431"))
+        }
+    }
+    @Test func answersManyAtOnce() async throws {
+        try await with { (u: URL) async throws -> Void in try await withThrowingTaskGroup(of: Bool.self) { g in for i in 0..<60 { g.addTask { try await self.get(u, "/v1/chat/completions", method: "POST", body: (["messages": self.user(.string("n\(i)"))] as JSON).compact).text.contains("You said: n\(i) ") } }; for try await ok in g { #expect(ok) } } }
+    }
+}

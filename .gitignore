@@ -1,0 +1,17 @@
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/
+Package.resolved
+.DS_Store
+__pycache__/
+.venv*/
+
+# model files and local results, never committed
+/weights/
+/models/
+/out/
+/jobs/
+*.safetensors
+*.gguf
+*.npy

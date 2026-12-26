@@ -1,0 +1,128 @@
+// Copyright 2026 Peter Marelas
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+
+/// The model together with its tokenizer, for use in an app. It works on a thread of its own, so the app stays responsive. Questions wait for each other.
+///
+///     let dory = try await Assistant(folder: folder)
+///     for try await piece in dory.answer("Why is the sky blue?") { print(piece, terminator: "") }
+public actor Assistant {
+    private let queue = DispatchSerialQueue(label: "Dory", qos: .userInitiated), model: Dory, loops: Int
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+    public nonisolated let tokenizer: Tokenizer
+    /// Seconds it took to load the files.
+    public nonisolated let loadSeconds: Double
+    /// The most tokens that a question and its answer may have together. Every token needs memory: 61 KB with 4 loops, 24 KB with one.
+    public nonisolated let context: Int
+    /// The model can read 262,144 tokens.
+    public static let largestContext = 262_144
+
+    /// `folder` holds `dory2.safetensors` and `tokenizer.json`, as `Library.install` or `dory pull` leave them. `small` saves 1 to 3 GB of memory. With 2 to 4
+    /// loops it is up to 12 % slower, and it only remembers the last conversation instead of four.
+    public init(folder: URL, loops: Int = 4, context: Int = 65_536, small: Bool = false) async throws {
+        precondition((1...4).contains(loops) && context > 0); let start = Date()
+        async let words = Tokenizer(folder.appendingPathComponent("tokenizer.json"))            // both at the same time
+        model = try Dory(model: folder.appendingPathComponent(ModelFile.name), loops: loops, quickDrafts: !small); if small { model.mostSnapshots = 2; model.mostParked = 0 }
+        tokenizer = try await words; self.loops = loops; self.context = min(context, Assistant.largestContext); loadSeconds = Date().timeIntervalSince(start)
+    }
+
+    public struct Request: Sendable {
+        public enum Input: Sendable { case conversation([Message]), text(String) }
+        /// A conversation whose last message is to be answered, or a text to be continued as it is.
+        public var input: Input
+        /// Functions the model may ask for.
+        public var tools: [Tool] = []
+        /// Whether it has to.
+        public var call = Prompt.Call.free
+        /// The form the answer must have.
+        public var format: AnswerFormat?
+        /// Whether the model writes out its reasoning first, and whether it should keep that short.
+        public var think = true, briefly = false
+        /// Longest reasoning in tokens. The model sometimes goes round in circles instead of answering; at this point it is made to answer. Nil lets it go on.
+        public var mostReasoning: Int?
+        /// Longest answer in tokens, reasoning included. Without it, as long as `context` allows.
+        public var limit: Int?
+        /// 1 to 4. More loops take longer per word and are more accurate. Without it, the number given when loading.
+        public var loops: Int?
+        public var sampling = Sampling()
+        /// The answer ends before any of these texts.
+        public var stop: [String] = []
+        /// For comparison: false turns off guessing ahead.
+        public var guess = true
+        var thinks: Bool { think && mostReasoning != 0 }
+        public init(_ conversation: [Message]) { input = .conversation(conversation) }
+        public init(continuing text: String) { input = .text(text) }
+    }
+    public enum Finish: Sendable, Equatable { case end, limit, stop(String), calls }
+    public enum Output: Sendable { case reasoning(String), text(String), call(ToolCall), done(Finish, Answer) }
+
+    /// Answers piece by piece. The last piece says why the answer ended and what it took. Stop reading, or cancel the task that reads, to stop the model.
+    public nonisolated func respond(to request: Request) -> AsyncThrowingStream<Output, Error> {
+        AsyncThrowingStream { out in
+            let work = Task { do { try await write(request, out); out.finish() } catch is CancellationError { out.finish() } catch { out.finish(throwing: error) } }
+            out.onTermination = { _ in work.cancel() }
+        }
+    }
+    /// The answer to a question, or to the last message of a conversation, without the reasoning.
+    public nonisolated func answer(_ conversation: [Message], think: Bool = true, loops: Int? = nil) -> AsyncThrowingStream<String, Error> {
+        var r = Request(conversation); r.think = think; r.loops = loops; let all = respond(to: r)
+        return AsyncThrowingStream { out in
+            let work = Task { do { for try await p in all { if case .text(let s) = p { out.yield(s) } }; out.finish() } catch { out.finish(throwing: error) } }
+            out.onTermination = { _ in work.cancel() }
+        }
+    }
+    public nonisolated func answer(_ question: String, think: Bool = true, loops: Int? = nil) -> AsyncThrowingStream<String, Error> { answer([Message(.user, question)], think: think, loops: loops) }
+
+    /// The tokens the model reads for a request.
+    public nonisolated func tokens(of r: Request) -> [Int] {
+        switch r.input {
+        case .conversation(let m): return tokenizer.encode(Prompt(m, tools: r.tools, think: r.thinks, briefly: r.briefly, call: r.call))
+        case .text(let s): return [Assistant.textStart] + tokenizer.encode(s)
+        }
+    }
+    static let textStart = 1
+    static let enough = "\n\nI have thought about this for long enough, so I will answer now.\n"
+
+    private func write(_ r: Request, _ out: AsyncThrowingStream<Output, Error>.Continuation) throws {
+        try Task.checkCancellation(); let prompt = tokens(of: r), room = context - prompt.count
+        guard room > 0 else { throw DoryError.tooLong(tokens: prompt.count, limit: context) }
+        if let k = r.loops, !(1...4).contains(k) { throw DoryError.text("the number of loops must be from 1 to 4, not \(k)") }
+        let chat = if case .conversation = r.input { true } else { false }, limit = max(1, min(r.limit ?? room, room))
+        let thinking = chat && r.thinks && r.call == .free, guide = try r.format.map { try Guide($0, tokenizer, thinking: thinking, calls: !r.tools.isEmpty) }
+        var parser = OutputParser(tokenizer, thinking: thinking, tools: chat ? r.tools : [], call: chat ? r.call : .free), plain = tokenizer.stream(), stops = StopFinder(r.stop), found: String?, called = false
+        func send(_ pieces: [OutputParser.Piece]) {
+            for p in pieces where found == nil {
+                switch p {
+                case .reasoning(let s): out.yield(.reasoning(s))
+                case .call(let c): let s = stops.rest(); if !s.isEmpty { out.yield(.text(s)) }; out.yield(.call(c)); called = true
+                case .text(let t): let (s, stop) = stops.add(t); if !s.isEmpty { out.yield(.text(s)) }; found = stop
+                }
+            }
+        }
+        var ended = false; let interruption = thinking ? r.mostReasoning.map { Dory.Interruption(after: max(1, $0), unless: OutputParser.thinkEnd, tokens: tokenizer.encode(Assistant.enough) + [OutputParser.thinkEnd]) } : nil
+        let a = try model.write(after: prompt, limit: limit, loops: r.loops ?? loops, sampling: r.sampling, guide: r.call == .free ? guide : nil, interruption: interruption, guess: r.guess, draft: nil, reuse: true) { token in
+            if Dory.ends.contains(token) { ended = true; return false }
+            if chat { send(parser.add(token)) } else { let s = plain.add(token); if !s.isEmpty { send([.text(s)]) } }
+            return found == nil && !Task.isCancelled
+        }
+        try Task.checkCancellation()
+        if chat { send(parser.end()) } else { let s = plain.rest(); if !s.isEmpty { send([.text(s)]) } }
+        if found == nil { let s = stops.rest(); if !s.isEmpty { out.yield(.text(s)) } }
+        out.yield(.done(found.map { .stop($0) } ?? (called ? .calls : ended ? .end : .limit), a))
+    }
+}
+
+/// Looks for texts that end the answer. What could be the start of one is held back until it is clear.
+struct StopFinder {
+    private let stops: [String]; private var held = ""
+    init(_ stops: [String]) { self.stops = stops.filter { !$0.isEmpty } }
+    mutating func add(_ s: String) -> (String, found: String?) {
+        guard !stops.isEmpty else { return (s, nil) }
+        held += s
+        if let (r, stop) = stops.compactMap({ s in held.range(of: s, options: .literal).map { ($0, s) } }).min(by: { $0.0.lowerBound < $1.0.lowerBound }) { let out = String(held[..<r.lowerBound]); held = ""; return (out, stop) }
+        let u = Array(held.utf8); var keep = 0
+        for s in stops { let t = Array(s.utf8); for n in stride(from: min(t.count - 1, u.count), to: keep, by: -1) where u.suffix(n).elementsEqual(t.prefix(n)) { keep = n; break } }
+        let out = String(decoding: u.dropLast(keep), as: UTF8.self); held = String(decoding: u.suffix(keep), as: UTF8.self); return (out, nil)
+    }
+    mutating func rest() -> String { defer { held = "" }; return held }
+}

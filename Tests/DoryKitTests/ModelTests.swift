@@ -1,0 +1,99 @@
+// Copyright 2026 Peter Marelas
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+import Testing
+@testable import DoryKit
+
+/// Tests with the real weights. They run where `dory pull` has installed the 8-bit model, one after another because of the memory.
+@Suite(.serialized, .enabled(if: Library.installed(.bits8), "needs the model; see `dory pull`"))
+struct ModelTests {
+    static let folder = Library.folder(.bits8)
+    static let words = try! Tokenizer(folder.appendingPathComponent("tokenizer.json"))
+    static let model = try! Dory(model: folder.appendingPathComponent(ModelFile.name), loops: 2)
+    static let dory = Loader()
+    actor Loader { private var a: Assistant?; func get() async throws -> Assistant { if let a { return a }; let n = try await Assistant(folder: ModelTests.folder, loops: 2); a = n; return n } }
+    var greedy: Sampling { var s = Sampling(); s.temperature = 0; return s }
+    func prompt(_ q: String, think: Bool = false) -> [Int] { ModelTests.words.encode(Prompt([Message(.user, q)], think: think)) }
+
+    @Test func readsTheSameInCallsOfAnySize() throws {
+        let m = ModelTests.model, ids = Array(prompt("Tell me about the tides, the moon and the harbour of a small town in the north, and why ships wait for high water.").prefix(33)); var last: [[Float]] = []
+        for n in [1, 3, 8] { try m.reset(loops: 2); var at = 0; while at < ids.count - 1 { let k = min(n, ids.count - 1 - at); _ = try m.read(Array(ids[at..<at + k])); m.keep(k); at += k }; last.append(Array(try m.read([ids[at]]))); m.keep(1) }
+        for x in last.dropFirst() { #expect(x.indices.max { x[$0] < x[$1] } == last[0].indices.max { last[0][$0] < last[0][$1] }); #expect(zip(x, last[0]).map { abs($0 - $1) }.max()! < 0.75) }
+    }
+    @Test func loopsCountForOneAnswer() throws {
+        let m = ModelTests.model, q = prompt("What is the capital of France?")
+        for k in 1...4 { let a = try m.write(after: q, limit: 12, loops: k, sampling: greedy); #expect(a.loops == k); #expect(ModelTests.words.decode(a.tokens).contains("Paris")) }
+        #expect(m.loops == 2 || (1...4).contains(m.loops))
+    }
+    @Test func guessingDoesNotChangeTheAnswer() throws {
+        let m = ModelTests.model, q = prompt("Repeat this list three times: red, green, blue, yellow, black, white.")
+        let slow = try m.write(after: q, limit: 90, loops: 3, sampling: greedy, guess: false, reuse: false), fast = try m.write(after: q, limit: 90, loops: 3, sampling: greedy, guess: true, reuse: false)
+        #expect(ModelTests.words.decode(slow.tokens) == ModelTests.words.decode(fast.tokens)); #expect(fast.right.lookup + fast.right.draft > 0); #expect(slow.drafted == 0)
+    }
+    @Test func continuesFromWhatThePromptsShare() throws {
+        let m = ModelTests.model, w = ModelTests.words, long = String(repeating: "The harbour office keeps the tide tables on the wall. ", count: 30)
+        func ask(_ talk: [Message], reuse: Bool = true) throws -> Answer { try m.write(after: w.encode(Prompt(talk, think: false)), limit: 20, sampling: greedy, reuse: reuse) }
+        func said(_ a: Answer) -> String { w.decode(a.tokens.filter { !Dory.ends.contains($0) }) }
+        let system = Message(.system, long), first = [system, Message(.user, "Name one colour.")]; try m.reset(); let a = try ask(first); #expect(a.reused == 0)
+        let second = first + [Message(.assistant, said(a)), Message(.user, "And another one. One word.")], b = try ask(second); #expect(b.reused > 300); #expect(b.promptTokens > b.reused)       // the conversation goes on
+        let other = [system, Message(.user, "Name one animal.")], c = try ask(other); #expect(c.reused > 300)                          // another one starts the same
+        let d = try ask(other); #expect(d.reused == d.promptTokens - 1); #expect(d.tokens == c.tokens)                                 // the same again
+        #expect(said(b) == said(try ask(second, reuse: false))); #expect(said(c) == said(try ask(other, reuse: false)))                 // and none of it changed an answer
+    }
+
+    @Test func remembersSeveralConversations() throws {
+        let m = ModelTests.model, w = ModelTests.words, long = String(repeating: "The harbour office keeps the tide tables on the wall. ", count: 60)
+        func ask(_ talk: [Message], _ k: Int = 2, reuse: Bool = true) throws -> Answer { try m.write(after: w.encode(Prompt(talk, think: false)), limit: 16, loops: k, sampling: greedy, reuse: reuse) }
+        func next(_ talk: [Message], _ a: Answer) -> [Message] { talk + [Message(.assistant, w.decode(a.tokens.filter { !Dory.ends.contains($0) })), Message(.user, "And another one? Answer briefly.")] }
+        var x = [Message(.system, "You love boats. " + long), Message(.user, "Name one boat.")], y = [Message(.system, "You love birds. " + long), Message(.user, "Name one bird.")]
+        let z = [x[0], Message(.user, "Name one sail." + long)]; try m.reset(); x = next(x, try ask(x)); y = next(y, try ask(y))
+        #expect(try ask([Message(.user, "Write a title for this: " + long)], 1).loops == 1)                                             // with another number of loops in between
+        let a = try ask(x); #expect(a.reused > 600); let b = try ask(y); #expect(b.reused > 600); let c = try ask(z); #expect(c.reused > 600)      // z starts like x
+        let d = try ask(next(x, a)); #expect(d.reused > 600)                                                         // which goes on as if nothing had happened
+        for (talk, got) in [(x, a), (y, b), (z, c), (next(x, a), d)] { #expect(w.decode(try ask(talk, reuse: false).tokens) == w.decode(got.tokens)) }
+    }
+
+    func all(_ r: Assistant.Request) async throws -> (reasoning: String, text: String, calls: [ToolCall], finish: Assistant.Finish, answer: Answer) {
+        var x = (reasoning: "", text: "", calls: [ToolCall](), finish: Assistant.Finish.end, answer: Answer())
+        for try await p in try await ModelTests.dory.get().respond(to: r) { switch p { case .reasoning(let s): x.reasoning += s; case .text(let s): x.text += s; case .call(let c): x.calls.append(c); case .done(let f, let a): x.finish = f; x.answer = a } }; return x
+    }
+    func ask(_ q: String, think: Bool = false) -> Assistant.Request { var r = Assistant.Request([Message(.user, q)]); r.think = think; r.sampling = greedy; r.limit = 1500; return r }
+    static let weather = Tool(name: "get_weather", description: "Current weather in a city", parameters: ["type": "object", "properties": ["city": ["type": "string"], "days": ["type": "integer"]], "required": ["city"]])
+    static let clock = Tool(name: "get_time", description: "Current time in a city", parameters: ["type": "object", "properties": ["city": ["type": "string"]], "required": ["city"]])
+
+    @Test func separatesReasoningFromTheAnswer() async throws { let x = try await all(ask("What is 17 times 23?", think: true)); #expect(!x.reasoning.isEmpty); #expect(x.text.contains("391")); #expect(!x.text.contains("</think>")); #expect(x.finish == .end) }
+    @Test(arguments: [1, 4]) func answersWhenItHasThoughtForLongEnough(_ k: Int) async throws {
+        var r = ask("What is 17 times 23?", think: true); r.loops = k; r.mostReasoning = 30; let x = try await all(r), n = ModelTests.words.encode(x.reasoning).count
+        #expect(n > 30 && n < 60); #expect(x.reasoning.contains("long enough")); #expect(!x.text.isEmpty); #expect(!x.text.contains("think>")); #expect(x.finish == .end)
+        r.mostReasoning = 0; #expect(try await all(r).reasoning.isEmpty); r.mostReasoning = 100_000; #expect(try await !all(r).reasoning.contains("long enough"))
+    }
+    @Test func callsATool() async throws {
+        var r = ask("What is the weather in Oslo for the next 3 days?", think: true); r.tools = [ModelTests.weather, ModelTests.clock]; let x = try await all(r)
+        #expect(x.finish == .calls); #expect(x.calls.first?.name == "get_weather"); #expect(x.calls.first?.arguments["city"]?.string?.contains("Oslo") == true); #expect(x.calls.first?.arguments["days"]?.int == 3)
+        r = Assistant.Request([Message(.user, "What is the weather in Oslo?"), Message(.assistant, "", calls: x.calls), Message(.tool, #"{"temperature_c": -7, "sky": "snow"}"#)]); r.tools = [ModelTests.weather]; r.sampling = greedy; r.limit = 1500; let y = try await all(r); #expect(y.text.contains("7")); #expect(y.finish == .end)
+    }
+    @Test func callsTheToolItIsToldTo() async throws {
+        var r = ask("Hello! How are you?"); r.tools = [ModelTests.weather, ModelTests.clock]; r.call = .function("get_time"); r.limit = 200; let x = try await all(r); #expect(x.calls.first?.name == "get_time"); #expect(x.text.isEmpty)
+        r.call = .some; let y = try await all(r); #expect(y.calls.count >= 1); #expect(y.text.isEmpty)
+    }
+    @Test func followsASchema() async throws {
+        let schema: JSON = ["type": "object", "properties": ["name": ["type": "string"], "population_millions": ["type": "number"], "continent": ["enum": ["Europe", "Asia", "Africa"]], "cities": ["type": "array", "items": ["type": "string"], "minItems": 2, "maxItems": 3]], "required": ["name", "population_millions", "continent", "cities"], "additionalProperties": false]
+        for think in [false, true] {
+            var r = ask("Describe France.", think: think); r.format = .schema(schema); let x = try await all(r), v = try JSON(parsing: x.text)
+            #expect(v["name"]?.string?.contains("France") == true); #expect(v["continent"] == "Europe"); #expect(v["population_millions"]?.double != nil); #expect((2...3).contains(v["cities"]?.array?.count ?? 0)); #expect(v.object?.count == 4); #expect(x.reasoning.isEmpty == !think)
+        }
+        var r = ask("Give me the RGB values of orange as JSON."); r.format = .json; #expect(try JSON(parsing: try await all(r).text).object != nil)
+        r = ask("Write a poem about snow, in plain text, without any JSON."); r.format = .schema(schema); r.sampling.temperature = 1.5; r.sampling.seed = 3; #expect((try JSON(parsing: try await all(r).text))["cities"] != nil)          // also against the model's will
+    }
+    @Test func stopsAtATextAndAtTheLimit() async throws {
+        var r = ask("Count from 1 to 20, separated by commas."); r.stop = ["7"]; let x = try await all(r); #expect(x.finish == .stop("7")); #expect(x.text.contains("6")); #expect(!x.text.contains("7"))
+        r.stop = []; r.limit = 5; let y = try await all(r); #expect(y.finish == .limit); #expect(y.answer.tokens.count == 5)
+        r.limit = nil; r.input = .conversation([Message(.user, String(repeating: "word ", count: 70_000))]); await #expect(throws: DoryError.self) { try await all(r) }
+    }
+    @Test func theSameSeedGivesTheSameAnswer() async throws { var r = ask("Invent a name for a boat."); r.sampling = Sampling(); r.sampling.seed = 5; r.limit = 40; let a = try await all(r), b = try await all(r); #expect(a.text == b.text) }
+    @Test func aStoppedAnswerDoesNotSpoilTheNext() async throws {
+        let dory = try await ModelTests.dory.get(), long = ask("Write a very long story about the sea."), start = Date()
+        var n = 0; for try await p in dory.respond(to: long) { if case .text = p { n += 1; if n > 5 { break } } }
+        let x = try await all(ask("What is the capital of France?")); #expect(x.text.contains("Paris")); #expect(Date().timeIntervalSince(start) < 60)
+    }
+}

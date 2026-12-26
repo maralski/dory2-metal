@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0 (2026-12-26)
+
+First release.
+
+- NVIDIA Nemotron-Labs Dory2.0-4B on the GPU of Macs with Apple silicon, in Swift and Metal, without dependencies.
+- 1 to 4 loops, chosen for each request.
+- `dory`: ask, chat, serve, pull, convert, bench.
+- An API server for OpenAI (Chat Completions, Responses, Completions), Anthropic (Messages) and Ollama.
+- `DoryKit` and `DoryServer` as Swift packages.
+- Weights with 8 or 4 bits, converted on the Mac from NVIDIA's files.

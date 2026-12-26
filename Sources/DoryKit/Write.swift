@@ -1,0 +1,72 @@
+// Copyright 2026 Peter Marelas
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+
+/// What `write` did. `reused` tokens of the prompt were still known from the last answer and did not have to be read again.
+public struct Answer: Sendable {
+    public init() {}
+    public var tokens: [Int] = [], loops = 0, promptTokens = 0, reused = 0, promptSeconds = 0.0, seconds = 0.0
+    /// Calls of the full model without guesses, with guesses looked up in the text and with guesses from a draft; and how many guesses were right.
+    public var calls = (plain: 0, lookup: 0, draft: 0), right = (lookup: 0, draft: 0), drafted = 0
+    public var tokensPerSecond: Double { seconds > 0 ? Double(max(tokens.count - 1, 0)) / seconds : 0 }
+}
+
+extension Dory {
+    /// The tokens that end an answer.
+    public static let ends: Set<Int> = [2, 11]
+    /// The token that starts a message.
+    static let messageStart = 10
+    /// Time of a call with n guesses, relative to a call without. Decides how much to guess.
+    static let callTime = [1.0, 1.06, 1.1, 1.16, 1.22, 1.32, 1.42, 1.55]
+    /// Loops for which a draft pays off, the gain in speed that looking up has to promise to be used instead, and how sure a draft has to be of a token to go on.
+    static let draftLoops = 2...4, lookUpFrom = [1, 1, 1.3, 1.45, 1.6], draftSure = 0.7, longestDraft = 7
+
+    /// Writes on after `prompt` until the answer ends or has `limit` tokens. `each` gets every token as soon as it is known and returns false to stop.
+    /// With `guess`, several tokens are guessed ahead and checked in one call: looked up in the text (Guesser.swift) or, with 2 to 4 loops, written by the
+    /// same weights run with one loop. The model still picks every token itself. With `reuse`, the part that the prompt shares with the last text is
+    /// not read again.
+    public func write(after prompt: [Int], limit: Int = 3000, loops: Int? = nil, sampling: Sampling = Sampling(), guess: Bool = true, draft: Bool? = nil, reuse: Bool = true, each: (Int) -> Bool = { _ in true }) throws -> Answer {
+        try write(after: prompt, limit: limit, loops: loops, sampling: sampling, guide: nil, guess: guess, draft: draft, reuse: reuse, each: each)
+    }
+    /// Tokens to add in place of the model's own once an answer has `after` tokens, unless `unless` is among them by then.
+    struct Interruption { var after: Int, unless: Int, tokens: [Int] }
+    func write(after prompt: [Int], limit: Int = 3000, loops: Int? = nil, sampling: Sampling = Sampling(), guide: Guide?, interruption: Interruption? = nil, guess: Bool = true, draft: Bool? = nil, reuse: Bool = true, each: (Int) -> Bool = { _ in true }) throws -> Answer {
+        precondition(!prompt.isEmpty && limit > 0); var a = Answer(), text = prompt, picker = Picker(sampling, guide); let start = Date()
+        if reuse { a.reused = try resume(prompt, loops: loops ?? self.loops) } else { try reset(loops: loops) }
+        // Later prompts often share the system message, everything before the last message, or everything up to where the model starts to think.
+        let starts = prompt.indices.filter { prompt[$0] == Dory.messageStart }, marks = reuse ? [starts.dropFirst().first, starts.dropLast().last, prompt.count - 1].compactMap { $0 } : []
+        for m in marks where m > seen && m < prompt.count { _ = try read(text: Array(prompt[seen..<m])); try remember() }
+        var token = picker.pick(try read(text: Array(prompt[seen...])).baseAddress!, at: text.count).token; picker.wrote(token); text.append(token)
+        a.loops = self.loops; a.promptTokens = prompt.count; a.promptSeconds = Date().timeIntervalSince(start); let begin = Date(), draft = guess && (draft ?? Dory.draftLoops.contains(self.loops))
+        var guesser = Guesser(text, cost: Dory.callTime), go = each(token), interruption = interruption
+        while go, !Dory.ends.contains(token), text.count - prompt.count < limit {
+            if let i = interruption, text.count - prompt.count >= i.after {
+                interruption = nil; let room = limit - (text.count - prompt.count)
+                if room > i.tokens.count, !text[prompt.count...].contains(i.unless) {
+                    for t in i.tokens where go { picker.wrote(t); text.append(t); go = each(t) }; guard go else { break }
+                    token = picker.pick(try read(text: Array(text[seen...])).baseAddress!, at: text.count).token; picker.wrote(token); text.append(token); guesser.other(i.tokens + [token]); go = each(token); continue
+                }
+            }
+            var g: [Int] = []; enum Source { case plain, lookup, draft }; var source = Source.plain; let room = min(limit - (text.count - prompt.count) - 1, Dory.longestDraft)
+            if guess { g = guesser.propose(); source = g.isEmpty ? .plain : .lookup }
+            if draft, guesser.rate < Dory.lookUpFrom[self.loops], room > 0 {
+                g = []; source = .draft; startDraft(); var next = token, sure = true, ahead = picker
+                while sure, g.count < room, !Dory.ends.contains(next) { let (t, p) = ahead.pick(try readDraft(next).baseAddress!, at: text.count + g.count); g.append(t); ahead.wrote(t); next = t; sure = p >= Dory.draftSure }
+                a.drafted += g.count
+            }
+            let rows = try read([token] + g, sure: 1, all: true); var right = 0
+            while true {
+                token = picker.pick(rows.baseAddress! + right * Dory.words, at: text.count).token; picker.wrote(token); text.append(token); go = each(token)
+                if !go || Dory.ends.contains(token) || text.count - prompt.count >= limit || right == g.count || token != g[right] { break }
+                right += 1
+            }
+            keep(1 + right); let wrote = Array(text[(text.count - 1 - right)...])
+            switch source {
+            case .plain: a.calls.plain += 1; if guess { guesser.learn(right, wrote) }
+            case .lookup: a.calls.lookup += 1; a.right.lookup += right; guesser.learn(right, wrote)
+            case .draft: a.calls.draft += 1; a.right.draft += right; guesser.other(wrote)
+            }
+        }
+        a.tokens = Array(text[prompt.count...]); a.seconds = Date().timeIntervalSince(begin); return a
+    }
+}

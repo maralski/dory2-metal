@@ -1,0 +1,56 @@
+# The APIs
+
+`dory serve` answers at `http://127.0.0.1:8427`. All APIs share one model, one answer at a time.
+
+## Models and loops
+
+`GET /v1/models` lists `dory2-4b`, which uses the number of loops the server was started with (`--loops`, default 4), and `dory2-4b-k1` to `dory2-4b-k4`. A request can also say
+`"loops": 2`, or `"vllm_xargs": {"num_loops": 2}` as with NVIDIA's own server. An unknown model name gets the status 404; `--alias NAME` adds a name for programs that insist on one.
+
+## Reasoning
+
+The model writes out its reasoning first, and the APIs return it apart from the answer. NVIDIA trained three ways:
+
+| | OpenAI `reasoning_effort` / `reasoning.effort` | Anthropic | Ollama `think` |
+|---|---|---|---|
+| none | `none`, `minimal` | the default | `false` |
+| short | `low` | `thinking` with `output_config.effort: "low"` | `"low"` |
+| normal | `medium` and above, the default | `thinking` enabled or adaptive | `true`, the default |
+
+In Chat Completions, `reasoning: {"enabled": false}`, `thinking: {"type": "disabled"}`, `enable_thinking: false` and `chat_template_kwargs.enable_thinking: false` turn it off, too.
+
+Reasoning counts towards `max_tokens`. Now and then the model goes round in circles instead of answering, at worst until the context is full, so the server makes it answer after 8192 tokens of reasoning. `dory serve --think-limit N` changes
+that number, and 0 removes the limit. A request can ask for less with `thinking.budget_tokens` (Anthropic), `thinking_budget`, `thinking_budget_tokens` or `reasoning.max_tokens`.
+
+## OpenAI
+
+| | Supported | Refused with status 400 |
+|---|---|---|
+| `POST /v1/chat/completions` | streaming, tools, `tool_choice`, `response_format` (`json_object`, `json_schema`), `stop`, `seed`, `temperature`, `top_p`, `top_k`, `min_p`, penalties, `logit_bias`, `stream_options.include_usage`, `chat_template_kwargs` | images and audio, `n` above 1, `logprobs` |
+| `POST /v1/responses` | the same, `previous_response_id` (the last 200 answers, in memory only), `instructions`, all streaming events for text, reasoning and function calls | item references |
+| `POST /v1/completions` | one or several prompts as text or tokens, `echo`, streaming | `suffix`, `logprobs`, `n` above 1 |
+| `GET /v1/models` | | |
+
+Reasoning is in `reasoning_content` (Chat Completions) or in items of the type `reasoning` (Responses; a request with `reasoning.summary` gets it as the summary, all of it). Send it back with the conversation: the model was trained to see it while it uses tools.
+Tools that OpenAI runs itself, such as web search, are left out. `parallel_tool_calls: false` has no effect.
+
+## Anthropic
+
+`POST /v1/messages` with streaming, `system`, tools, `tool_choice`, `thinking`, `stop_sequences`, `output_config.format`, and `POST /v1/messages/count_tokens`. Image blocks are refused. `temperature`, `top_p` and
+`top_k` work, although Anthropic's own API has dropped them. `cache_control` is accepted and unnecessary: what conversations share is always reused, and reported as `cache_read_input_tokens`.
+
+## Ollama
+
+`POST /api/chat` and `/api/generate` with streaming, `think`, `tools`, `format` (`json` or a schema) and `options` (`temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stop`, `num_predict`, penalties, `loops`), `GET /api/tags`, `/api/ps`, `/api/version`,
+`POST /api/show`. `num_ctx` is ignored; `dory serve --context` sets the length. Pulling and deleting models through the API is refused.
+
+## JSON Schema
+
+Enforced while the model writes: `type` (also several), `properties`, `required`, `additionalProperties`, `items`, `minItems`, `maxItems`, `enum`, `const`, `anyOf`, `oneOf` (treated like `anyOf`), `allOf` with one member, and `$ref` within the schema.
+
+**Not enforced**, and not reported either: limits on values such as `pattern`, `format`, `minimum`, `maxLength` or `uniqueItems`, and `prefixItems`. Check these yourself. A schema that cannot be followed at all (a reference to another file, `allOf` with several members, a definition that contains itself without end) is
+refused with status 400. Where an object names its `properties` and says nothing about `additionalProperties`, only the named ones are written. An answer that reaches `max_tokens` may stop in the middle of the JSON.
+
+## Security
+
+See [SECURITY.md](../SECURITY.md). In short: `--host 0.0.0.0` opens the server to your network, so add `--api-key`. Web pages from elsewhere are refused unless `--allow-origin` names them.
