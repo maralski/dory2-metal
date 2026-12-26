@@ -16,7 +16,7 @@ These have a setting of their own for it, so there is no address to type:
 | Program | Choose | Since |
 |---|---|---|
 | [Fabric](https://github.com/danielmiessler/Fabric) | vendor `Dory2-Metal` in `fabric --setup` | 1.4.650 |
-| [DeepChat](https://github.com/ThinkInAIXYZ/deepchat) | provider `dory2-metal` in the settings | the release after 1.2.0 |
+| [DeepChat](https://github.com/ThinkInAIXYZ/deepchat) | provider `dory2-metal` in the settings | 1.2.1 (now in beta) |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | `CLAUDE_MEM_OPENAI_COMPAT_PRESET=dory2-metal` | the release after 17.20.8 |
 
 ## Codex (0.180.0)
@@ -39,6 +39,14 @@ wire_api = "responses"
 ```bash
 ANTHROPIC_BASE_URL=http://127.0.0.1:8427 ANTHROPIC_AUTH_TOKEN=none ANTHROPIC_MODEL=dory2-4b ANTHROPIC_DEFAULT_HAIKU_MODEL=dory2-4b-k1 CLAUDE_CODE_MAX_CONTEXT_TOKENS=65536 claude
 ```
+
+## Claw (0.1.312)
+
+```bash
+OPENAI_BASE_URL=http://127.0.0.1:8427/v1 claw --model dory2-4b --permission-mode workspace-write prompt "Find and fix the bug in stats.py"
+```
+
+This one was tested on the Mac itself, where it repaired a small Python file in 39 seconds. [Claw's own guide](https://github.com/ultraworkers/claw-code/blob/main/docs/local-openai-compatible-providers.md#dory2-metal-apple-silicon) has a section on dory2-metal.
 
 ## opencode (1.19.6)
 

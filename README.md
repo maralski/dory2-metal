@@ -69,7 +69,7 @@ answer = client.chat.completions.create(model="dory2-4b", messages=[{"role": "us
 ```
 
 [docs/api.md](docs/api.md) lists what each API supports and what it does not. [docs/clients.md](docs/clients.md) has settings for Codex, Claude Code, opencode, goose, pi, Qwen Code, aider and others.
-[Fabric](https://github.com/danielmiessler/Fabric), [DeepChat](https://github.com/ThinkInAIXYZ/deepchat) and [claude-mem](https://github.com/thedotmack/claude-mem) list dory2-metal among their own providers; for the last two you need a version newer than 1.2.0 and 17.20.8.
+[Fabric](https://github.com/danielmiessler/Fabric), [DeepChat](https://github.com/ThinkInAIXYZ/deepchat) and [claude-mem](https://github.com/thedotmack/claude-mem) list dory2-metal among their own providers; for the last two you need version 1.2.1 (now in beta) and a version newer than 17.20.8.
 
 ## Speed
 
