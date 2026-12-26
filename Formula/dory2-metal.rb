@@ -1,8 +1,8 @@
 class Dory2Metal < Formula
   desc "Run NVIDIA Nemotron-Labs Dory2.0-4B on the GPU of Apple silicon Macs"
   homepage "https://github.com/maralski/dory2-metal"
-  url "https://github.com/maralski/dory2-metal/releases/download/v0.1.0/dory2-metal-0.1.0-macos-arm64.zip"
-  sha256 "a29e35428c2b74e17c0919f125c0294da42e6e350f23c4d40b706957b29f4ab8"
+  url "https://github.com/maralski/dory2-metal/releases/download/v0.1.1/dory2-metal-0.1.1-macos-arm64.zip"
+  sha256 "08d210b1b79bfa9ec442a56571a2f863de16bf1880d84a412d6b848d975acd0a"
   license "Apache-2.0"
 
   depends_on arch: :arm64

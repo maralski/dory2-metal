@@ -14,4 +14,7 @@ jobs:
       - run: brew trust --formula maralski/dory2-metal/dory2-metal
       - run: brew install dory2-metal
       - run: brew test dory2-metal
-      - run: dory --version && dory info && spctl --assess --type open --context context:primary-signature -v "$(brew --prefix dory2-metal)/bin/dory"
+      - run: dory --version && dory info && codesign --verify --strict "$(brew --prefix dory2-metal)/bin/dory"
+      - name: Notarized by Apple (only matters for downloads with a browser)
+        continue-on-error: true
+        run: spctl --assess --type open --context context:primary-signature -v "$(brew --prefix dory2-metal)/bin/dory"
