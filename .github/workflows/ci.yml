@@ -2,6 +2,7 @@ name: CI
 on:
   push: { branches: [main], paths: &code [Sources/**, Tests/**, Package.swift, scripts/release.sh, .github/workflows/ci.yml] }
   pull_request: { paths: *code }
+  schedule: [{ cron: "29 4 * * 1" }]                                # on Mondays: a new Xcode can break the build, too
 permissions: { contents: read }
 jobs:
   test:
