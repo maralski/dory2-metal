@@ -165,6 +165,14 @@ qsv describegpt data.csv --description --tags -u http://localhost:8427/v1 --mode
 
 With `--sql-results` the model often leaves out the mark by which qsv recognises a query. Then qsv prints the query instead of running it.
 
+## Subtitle Edit (seconv, main of 2026-12-26)
+
+```bash
+seconv movie.srt subrip --translate-to:de --translate-engine:openai-compatible --translate-url:http://localhost:8427/v1/chat/completions --translate-model:dory2-4b
+```
+
+English is the only language that NVIDIA lists for this model, so check the result: 10 of 60 simple subtitles translated from English into German, Chinese, Japanese, Spanish and French contained a mistake. Tested on the Mac itself.
+
 ## Anything else
 
 | A program that knows | Address |
