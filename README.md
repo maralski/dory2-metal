@@ -20,8 +20,14 @@ brew tap maralski/dory2-metal https://github.com/maralski/dory2-metal
 ```
 
 ```bash
+brew trust --formula maralski/dory2-metal/dory2-metal
+```
+
+```bash
 brew install dory2-metal
 ```
+
+(Older versions of Homebrew have no `brew trust` and do not need it. Without Homebrew, take the signed program from the [latest release](https://github.com/maralski/dory2-metal/releases/latest).)
 
 ```bash
 dory pull

@@ -1,0 +1,17 @@
+name: Install
+# Installs the released program the way the README says.
+on:
+  workflow_dispatch:
+  release: { types: [published] }
+  push: { branches: [main], paths: [Formula/**, .github/workflows/install.yml] }
+permissions: { contents: read }
+jobs:
+  homebrew:
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15] } }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: brew tap maralski/dory2-metal https://github.com/maralski/dory2-metal
+      - run: brew trust --formula maralski/dory2-metal/dory2-metal
+      - run: brew install dory2-metal
+      - run: brew test dory2-metal
+      - run: dory --version && dory info && spctl --assess --type open --context context:primary-signature -v "$(brew --prefix dory2-metal)/bin/dory"
