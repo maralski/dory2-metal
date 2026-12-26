@@ -20,4 +20,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: curl -fsSL https://raw.githubusercontent.com/maralski/homebrew-tap/main/Formula/dory2-metal.rb | diff - Formula/dory2-metal.rb
+      - uses: actions/checkout@v5                                  # not over raw.githubusercontent.com, which serves the old file for some minutes
+        with: { repository: maralski/homebrew-tap, path: tap }
+      - run: diff tap/Formula/dory2-metal.rb Formula/dory2-metal.rb
