@@ -26,7 +26,7 @@ struct APIError: Error { var status: Status, message: String, code: String?; ini
 /// Where an answer goes: all at once, or bit by bit.
 protocol Reply: Sendable {
     func send(_ status: Status, _ type: String, _ body: Data, _ headers: [String: String]) async throws
-    /// Says that the answer will be a stream. While there is nothing to say for a while, `idle` is sent, so that the other side goes on waiting.
+    /// Says that the answer will take time. While there is nothing to say for a while, `idle` is sent, so that the other side goes on waiting. The status is 200 from then on.
     func stream(_ type: String, idle: String)
     /// Sends the head of a stream, unless it was sent while waiting.
     func begin() async throws
@@ -44,7 +44,7 @@ final class HTTPServer: Sendable {
     static let mostHeader = 64 << 10, mostBody = 64 << 20
     private let listener: NWListener, handler: Handler, patience: TimeInterval, queue = DispatchQueue(label: "Dory HTTP", attributes: .concurrent)
 
-    /// `patience` is the longest silence in a stream, in seconds.
+    /// `patience` is the longest silence while an answer is being made, in seconds.
     init(host: String, port: UInt16, patience: TimeInterval, handler: @escaping Handler) throws {
         guard let p = NWEndpoint.Port(rawValue: port) else { throw DoryError.network("\(port) is not a port") }
         let tcp = NWProtocolTCP.Options(); tcp.noDelay = true; let o = NWParameters(tls: nil, tcp: tcp); o.allowLocalEndpointReuse = true
@@ -175,10 +175,11 @@ private final class Connection: Reply, @unchecked Sendable {
     private func finished() { lock.withLock { waiting?.cancel(); waiting = nil; kind = nil } }
 
     func send(_ status: Status, _ type: String, _ body: Data, _ headers: [String: String]) async throws {
-        if let k = lock.withLock({ began ? kind : nil }) {           // too late for a status, as with an error after some of the answer
-            let s = String(decoding: body, as: UTF8.self); try await write(k.type.hasPrefix("text/event-stream") ? "event: error\ndata: \(s)\n\n" : s + "\n"); return try await end()
+        let late = lock.withLock { () -> String? in if began, let kind { return kind.type }; waiting?.cancel(); waiting = nil; kind = nil; return nil }
+        if let late {                                                // too late for a status, as with an error after some of the answer
+            let s = String(decoding: body, as: UTF8.self); try await write(late.hasPrefix("text/event-stream") ? "event: error\ndata: \(s)\n\n" : s + "\n"); return try await end()
         }
-        finished(); try await out { head(status, [("Content-Type", type), ("Content-Length", String(body.count))] + headers.map { ($0.key, $0.value) }) + (headOnly ? Data() : body) }
+        try await out { head(status, [("Content-Type", type), ("Content-Length", String(body.count))] + headers.map { ($0.key, $0.value) }) + (headOnly ? Data() : body) }
     }
     func stream(_ type: String, idle: String) {
         lock.withLock {

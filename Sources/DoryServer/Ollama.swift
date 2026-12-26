@@ -23,7 +23,7 @@ extension API {
             func ns(_ s: Double) -> JSON { JSON(Int(s * 1e9)) }
             return [.init("done_reason", f == .limit ? "length" : "stop"), .init("total_duration", ns(Date().timeIntervalSince(start))), .init("load_duration", 0), .init("prompt_eval_count", JSON(a.promptTokens)), .init("prompt_eval_duration", ns(a.promptSeconds)), .init("eval_count", JSON(a.tokens.count)), .init("eval_duration", ns(a.seconds))]
         }
-        guard stream else { let w = try await whole(r); return try await out.send(line(piece(w.text, w.reasoning.isEmpty ? nil : w.reasoning, w.calls), true, end(w.finish, w.answer))) }
+        guard stream else { let w = try await whole(r, out); return try await out.send(line(piece(w.text, w.reasoning.isEmpty ? nil : w.reasoning, w.calls), true, end(w.finish, w.answer))) }
         out.stream("application/x-ndjson", idle: line(piece("", nil, []), false).compact + "\n"); let pieces = try await self.start(r); try await out.begin()
         for try await p in pieces {
             let v = switch p { case .reasoning(let s): line(piece("", s, []), false); case .text(let s): line(piece(s, nil, []), false); case .call(let c): line(piece("", nil, [c]), false); case .done(let f, let a): line(piece("", nil, []), true, end(f, a)) }

@@ -43,7 +43,7 @@ extension API {
         }
 
         guard try f.bool("stream") == true else {
-            let w = try await whole(r); var items: [JSON] = []
+            let w = try await whole(r, out); var items: [JSON] = []
             if !w.reasoning.isEmpty { items.append(reasoning(API.id("rs_"), w.reasoning)) }; if !w.text.isEmpty || w.calls.isEmpty { items.append(message(API.id("msg_"), w.text, w.finish == .limit ? "incomplete" : "completed")) }
             items += w.calls.map { call(API.id("fc_"), $0) }; return try await out.send(await finish(w, items))
         }

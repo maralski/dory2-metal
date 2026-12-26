@@ -54,6 +54,9 @@ public actor Assistant {
         public static let roomToThink = 2048
         static let keptForAnswer = 1024, leastToThink = 64
         var thinks: Bool { think && mostReasoning != 0 && (limit ?? .max) >= Request.leastToThink }
+        var isChat: Bool { if case .conversation = input { true } else { false } }
+        /// Whether the answer starts with reasoning.
+        var reasons: Bool { isChat && thinks && call == .free }
         func reasoning(within limit: Int) -> Int { max(1, min(mostReasoning ?? .max, limit - min(limit / 2, Request.keptForAnswer))) }
         public init(_ conversation: [Message]) { input = .conversation(conversation) }
         public init(continuing text: String) { input = .text(text) }
@@ -64,7 +67,7 @@ public actor Assistant {
     /// Answers piece by piece. The last piece says why the answer ended and what it took. Stop reading, or cancel the task that reads, to stop the model.
     public nonisolated func respond(to request: Request) -> AsyncThrowingStream<Output, Error> {
         AsyncThrowingStream { out in
-            let work = Task { do { try await write(request, out); out.finish() } catch is CancellationError { out.finish() } catch { out.finish(throwing: error) } }
+            let work = Task { do { try await write(request, try prepare(request), out); out.finish() } catch is CancellationError { out.finish() } catch { out.finish(throwing: error) } }
             out.onTermination = { _ in work.cancel() }
         }
     }
@@ -88,12 +91,15 @@ public actor Assistant {
     static let textStart = 1
     static let enough = "\n\nI have thought about this for long enough, so I will answer now.\n"
 
-    private func write(_ r: Request, _ out: AsyncThrowingStream<Output, Error>.Continuation) throws {
-        try Task.checkCancellation(); let prompt = tokens(of: r), room = context - prompt.count
-        guard room > 0 else { throw DoryError.tooLong(tokens: prompt.count, limit: context) }
+    private struct Prepared { let prompt: [Int], guide: Guide? }
+    /// Finds what is wrong with a request before it waits for its turn.
+    private nonisolated func prepare(_ r: Request) throws -> Prepared {
+        let prompt = tokens(of: r); guard prompt.count < context else { throw DoryError.tooLong(tokens: prompt.count, limit: context) }
         if let k = r.loops, !(1...4).contains(k) { throw DoryError.text("the number of loops must be from 1 to 4, not \(k)") }
-        let chat = if case .conversation = r.input { true } else { false }, limit = max(1, min(r.limit ?? room, room))
-        let thinking = chat && r.thinks && r.call == .free, guide = try r.format.map { try Guide($0, tokenizer, thinking: thinking, calls: !r.tools.isEmpty) }
+        return Prepared(prompt: prompt, guide: try r.format.map { try Guide($0, tokenizer, thinking: r.reasons, calls: !r.tools.isEmpty) })
+    }
+    private func write(_ r: Request, _ ready: Prepared, _ out: AsyncThrowingStream<Output, Error>.Continuation) throws {
+        try Task.checkCancellation(); let prompt = ready.prompt, guide = ready.guide, room = context - prompt.count, limit = max(1, min(r.limit ?? room, room)), chat = r.isChat, thinking = r.reasons
         var parser = OutputParser(tokenizer, thinking: thinking, tools: chat ? r.tools : [], call: chat ? r.call : .free), plain = tokenizer.stream(), stops = StopFinder(r.stop), found: String?, called = false
         func send(_ pieces: [OutputParser.Piece]) {
             for p in pieces where found == nil {

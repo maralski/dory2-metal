@@ -131,6 +131,7 @@ OPENAI_API_KEY=none MSWEA_COST_TRACKING=ignore_errors mini-swe-agent --model ope
 A program in a Docker container reaches the Mac at `http://host.docker.internal:8427`; with Docker Desktop and Colima this works without `--host`.
 
 - **"there is no model ..."**: the program asks for a name of its own. `dory serve --alias gpt-4o-mini` accepts that name, too.
+- **"pages from chrome-extension://... may not use this server"**: the program is a browser extension. Start the server with the command that the message names.
 - **The answer breaks off and ends with `length`**: the program allows too few tokens. Raise its limit.
 - **There is no reasoning**: the program allows less than 2,048 tokens, [too few for it](api.md#reasoning). Raise its limit, let it ask for reasoning, or start the server with `--think-limit 500`.
 - **The answer is empty and ends with `length`**: that was so before version 0.1.3. `dory --version` tells which one you have.

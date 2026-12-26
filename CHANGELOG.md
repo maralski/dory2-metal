@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 (2026-12-27)
+
+- Programs that wait only a minute or two for news no longer give up on an answer that they get as a whole, not as a stream. After ten silent seconds the server sends the headers and then blank lines, which JSON may start with, until the
+  answer is there. Streams already gave such signs of life. Tested with the SDKs of OpenAI, Anthropic and Ollama.
+- A request that is too long, or asks for a schema that cannot be followed, is refused at once, also while another answer is being written.
+
 ## 0.1.5 (2026-12-27)
 
 - Agents that end every prompt with one or two messages about the state of things, and replace them in the next prompt, no longer make the model read the whole conversation again at every step. The model's state is now remembered before each of the

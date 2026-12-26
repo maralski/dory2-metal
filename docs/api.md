@@ -56,6 +56,11 @@ Enforced while the model writes: `type` (also several), `properties`, `required`
 **Not enforced**, and not reported either: limits on values such as `pattern`, `format`, `minimum`, `maxLength` or `uniqueItems`, and `prefixItems`. Check these yourself. A schema that cannot be followed at all (a reference to another file, `allOf` with several members, a definition that contains itself without end) is
 refused with status 400. Where an object names its `properties` and says nothing about `additionalProperties`, only the named ones are written. An answer that reaches `max_tokens` may stop in the middle of the JSON.
 
+## Long waits
+
+A long text takes the model a minute or more to read, and requests wait for each other. Many programs give up when they hear nothing for that long, so after ten silent seconds the server gives signs of life: comments in a stream, and blank
+lines before an answer that comes as a whole, which JSON allows. The status is 200 from then on, and an error after that comes as JSON with this status. That is rare: what is wrong with a request itself is reported at once, also while others are being answered.
+
 ## Security
 
 See [SECURITY.md](../SECURITY.md). In short: `--host 0.0.0.0` opens the server to your network, so add `--api-key`. Web pages from elsewhere are refused unless `--allow-origin` names them.

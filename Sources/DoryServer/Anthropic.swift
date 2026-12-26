@@ -65,7 +65,7 @@ extension API {
         func use(_ c: ToolCall, _ input: JSON) -> JSON { ["type": "tool_use", "id": .string("toolu_" + c.id.replacingOccurrences(of: "call_", with: "")), "name": .string(c.name), "input": input] }
 
         guard try f.bool("stream") == true else {
-            let w = try await whole(r); var content: [JSON] = []; if !w.reasoning.isEmpty { content.append(["type": "thinking", "thinking": .string(w.reasoning), "signature": ""]) }
+            let w = try await whole(r, out); var content: [JSON] = []; if !w.reasoning.isEmpty { content.append(["type": "thinking", "thinking": .string(w.reasoning), "signature": ""]) }
             if !w.text.isEmpty { content.append(["type": "text", "text": .string(w.text)]) }; content += w.calls.map { use($0, $0.arguments) }; let e = why(w.finish)
             return try await out.send(["id": .string(id), "type": "message", "role": "assistant", "model": .string(name), "content": .array(content), "stop_reason": e.reason, "stop_sequence": e.stop, "usage": usage(w.answer)])
         }

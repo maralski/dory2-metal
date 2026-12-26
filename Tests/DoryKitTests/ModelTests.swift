@@ -113,6 +113,12 @@ struct ModelTests {
         r.limit = nil; r.input = .conversation([Message(.user, String(repeating: "word ", count: 70_000))]); await #expect(throws: DoryError.self) { try await all(r) }
     }
     @Test func theSameSeedGivesTheSameAnswer() async throws { var r = ask("Invent a name for a boat."); r.sampling = Sampling(); r.sampling.seed = 5; r.limit = 40; let a = try await all(r), b = try await all(r); #expect(a.text == b.text) }
+    @Test func aWrongRequestDoesNotWaitForItsTurn() async throws {
+        let dory = try await ModelTests.dory.get(); var wrong = ask("hi"); wrong.input = .conversation([Message(.user, String(repeating: "word ", count: 70_000))])
+        for try await p in dory.respond(to: ask("Write a very long story about the sea.")) { if case .text = p {
+            let start = Date(); await #expect(throws: DoryError.self) { try await all(wrong) }; #expect(Date().timeIntervalSince(start) < 2); break
+        } }
+    }
     @Test func aStoppedAnswerDoesNotSpoilTheNext() async throws {
         let dory = try await ModelTests.dory.get(), long = ask("Write a very long story about the sea."), start = Date()
         var n = 0; for try await p in dory.respond(to: long) { if case .text = p { n += 1; if n > 5 { break } } }

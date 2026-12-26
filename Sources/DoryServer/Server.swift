@@ -26,13 +26,13 @@ public final class DoryServer: Sendable {
         public var mostReasoning: Int? = 8192
         /// Reasons also where a request allows few tokens and does not mention reasoning. Otherwise the model answers such a request at once.
         public var reasonsInShortAnswers = false
-        /// Longest silence in a stream, in seconds. A request that waits longer, for example behind others, gets signs of life, as many programs give up after a minute or two.
+        /// Longest silence while an answer is being made, in seconds. A request that waits longer, for example behind others, gets signs of life, as many programs give up after a minute or two.
         public var patience = 10.0
         /// Gets a line for every request.
         public var log: (@Sendable (String) -> Void)?
         public init() {}
     }
-    public static let version = "0.1.5"
+    public static let version = "0.1.6"
     private let http: HTTPServer
     public init(_ backend: Backend, _ settings: Settings = Settings()) throws { let api = API(backend, settings); http = try HTTPServer(host: settings.host, port: settings.port, patience: settings.patience) { try await api.handle($0, $1) } }
     /// Starts to listen, and returns the port.
@@ -217,10 +217,10 @@ struct API: Sendable {
     static let events = "text/event-stream; charset=utf-8", idle = ": waiting\n\n"
     func start(_ r: Assistant.Request) async throws -> Pieces { var i = backend.respond(to: r).makeAsyncIterator(); let f = try await i.next(); if f == nil { try Task.checkCancellation() }; return Pieces(f, i) }
 
-    /// Everything a model writes for a request, for answers that are sent as a whole.
+    /// Everything a model writes for a request, for answers that are sent as a whole. Blank lines are the signs of life here: JSON may start with them.
     struct Whole { var reasoning = "", text = "", calls: [ToolCall] = [], finish = Assistant.Finish.end, answer = Answer() }
-    func whole(_ r: Assistant.Request) async throws -> Whole {
-        var w = Whole(), done = false
+    func whole(_ r: Assistant.Request, _ out: Reply) async throws -> Whole {
+        out.stream("application/json", idle: "\n"); var w = Whole(), done = false
         for try await p in try await start(r) { switch p { case .reasoning(let s): w.reasoning += s; case .text(let s): w.text += s; case .call(let c): w.calls.append(c); case .done(let f, let a): w.finish = f; w.answer = a; done = true } }
         guard done else { throw CancellationError() }; return w
     }

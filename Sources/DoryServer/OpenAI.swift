@@ -27,7 +27,7 @@ extension API {
         let id = API.id("chatcmpl-"), name = x["model"]?.string ?? API.model, now = Int(Date().timeIntervalSince1970)
 
         guard try f.bool("stream") == true else {
-            let w = try await whole(r); var m: [JSON.Member] = [.init("role", "assistant"), .init("content", w.text.isEmpty && !w.calls.isEmpty ? nil : .string(w.text))]
+            let w = try await whole(r, out); var m: [JSON.Member] = [.init("role", "assistant"), .init("content", w.text.isEmpty && !w.calls.isEmpty ? nil : .string(w.text))]
             if !w.reasoning.isEmpty { m.append(.init("reasoning_content", .string(w.reasoning))) }; if !w.calls.isEmpty { m.append(.init("tool_calls", .array(w.calls.map { API.call($0) }))) }
             return try await out.send(["id": .string(id), "object": "chat.completion", "created": JSON(now), "model": .string(name), "choices": [["index": 0, "message": .object(m), "logprobs": nil, "finish_reason": .string(API.reason(w.finish))]], "usage": API.usage(w.answer, r)])
         }
@@ -116,7 +116,7 @@ extension API {
         }
         var choices: [JSON] = [], sum = Answer(), last = try request(prompts[0])
         for (i, p) in prompts.enumerated() {
-            last = try request(p); let w = try await whole(last); choices.append(choice(i, (echo ? p : "") + w.text, .string(API.reason(w.finish)))); sum.promptTokens += w.answer.promptTokens; sum.tokens += w.answer.tokens; sum.reused += w.answer.reused
+            last = try request(p); let w = try await whole(last, out); choices.append(choice(i, (echo ? p : "") + w.text, .string(API.reason(w.finish)))); sum.promptTokens += w.answer.promptTokens; sum.tokens += w.answer.tokens; sum.reused += w.answer.reused
         }
         try await out.send(answer(choices, API.usage(sum, last)))
     }

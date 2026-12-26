@@ -65,6 +65,24 @@ final class Echo: Backend, @unchecked Sendable {
         }
     }
 
+    /// Answers that come as a whole start with blank lines while the model works. JSON may.
+    @Test(arguments: ["/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/messages", "/api/chat", "/api/generate"]) func wholeAnswersGiveSignsOfLife(_ path: String) async throws {
+        var s = DoryServer.Settings(); s.patience = 0.1; let body = { (q: String) -> String in (["messages": self.user(.string(q)), "input": .string(q), "prompt": .string(q), "stream": false, "max_tokens": 50] as JSON).compact }, h = ["Content-Type": "application/json"]
+        try await with(s) { (u: URL) async throws -> Void in
+            let a = try await get(u, path, method: "POST", h, body: body("slow")); #expect(a.status == 200); #expect(a.headers["content-type"] == "application/json"); #expect(a.text.prefix { $0 == "\n" }.count > 6); #expect(a.json.object != nil); #expect(a.text.contains("At last"))
+            let b = try await get(u, path, method: "POST", h, body: body("slow and too long")); #expect(b.status == 200); #expect(b.json["error"]?.compact.contains("1000") == true)           // too late for a status
+            #expect(try await get(u, path, method: "POST", h, body: body("too long")).status == 400)
+            let c = try await get(u, path, method: "POST", h, body: body("hi")); #expect(c.text.hasPrefix("{")); #expect(c.headers["content-length"] == String(c.body.count))
+        }
+    }
+    @Test func wholeAnswersKeepOldProgramsWaiting() async throws {
+        var s = DoryServer.Settings(); s.patience = 0.1; let body = (["messages": user("slow")] as JSON).compact
+        try await with(s) { (u: URL) async throws -> Void in                                                          // HTTP/1.0 knows no chunks; the end of the connection ends the answer
+            let x = try await raw(u, ["POST /v1/chat/completions HTTP/1.0\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body]); #expect(!x.lowercased().contains("transfer-encoding"))
+            let parts = x.components(separatedBy: "\r\n\r\n"); #expect(parts.count == 2); #expect(parts[1].hasPrefix("\n\n\n")); #expect(try JSON(parsing: parts[1])["choices"]?.array?[0]["message"]?["content"] == "At last")
+        }
+    }
+
     // MARK: OpenAI, Chat Completions
 
     @Test func chat() async throws {
