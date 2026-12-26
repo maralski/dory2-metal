@@ -28,7 +28,7 @@ Answers
     --think-limit N   most tokens of reasoning before the model has to answer; 0 sets no limit (default 8192). Also for `dory serve`
     --hide-thinking   do not show the reasoning (it goes to standard error, the answer to standard output)
     --system TEXT     instructions for the whole conversation
-    --max-tokens N    longest answer, reasoning included
+    --max-tokens N    longest answer, reasoning included. With less than 2048 the model answers at once, unless --brief or --think-limit is given
     --temperature T   0 always takes the likeliest word (default 1)
     --top-p P         choose among the likeliest words that together have this probability (default 0.95)
     --seed N          the same seed gives the same answer
@@ -88,6 +88,7 @@ func load() async throws -> Assistant {
 }
 func request(_ talk: [Message]) -> Assistant.Request {
     var r = Assistant.Request(talk); r.think = !has("--no-think"); r.briefly = has("--brief"); r.limit = whole("--max-tokens", 1...Int.max); r.mostReasoning = thinkLimit; r.guess = !has("--no-guess")
+    if let limit = r.limit, limit < Assistant.Request.roomToThink, !r.briefly, text("--think-limit") == nil { r.think = false }          // reasoning would use up most of so little room
     r.sampling.temperature = number("--temperature", 0...10) ?? r.sampling.temperature; r.sampling.topP = number("--top-p", 0...1) ?? r.sampling.topP; r.sampling.seed = whole("--seed", 0...Int.max).map(UInt64.init) ?? UInt64.random(in: 0...0xFFFF_FFFF)
     if let s = text("--schema") {
         if s == "json" { r.format = .json } else { do { r.format = .schema(try JSON(parsing: String(contentsOfFile: s, encoding: .utf8))) } catch { fail("cannot read the schema \(s): \(error.localizedDescription)") } }

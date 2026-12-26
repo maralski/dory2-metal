@@ -40,7 +40,8 @@ public actor Assistant {
         public var think = true, briefly = false
         /// Longest reasoning in tokens. The model sometimes goes round in circles instead of answering; at this point it is made to answer. Nil lets it go on.
         public var mostReasoning: Int?
-        /// Longest answer in tokens, reasoning included. Without it, as long as `context` allows.
+        /// Longest answer in tokens, reasoning included. Without it, as long as `context` allows. Reasoning never uses up all of it: half of it, at most 1,024 tokens,
+        /// is kept for the answer itself, and with a limit below 64 the model answers at once.
         public var limit: Int?
         /// 1 to 4. More loops take longer per word and are more accurate. Without it, the number given when loading.
         public var loops: Int?
@@ -49,7 +50,11 @@ public actor Assistant {
         public var stop: [String] = []
         /// For comparison: false turns off guessing ahead.
         public var guess = true
-        var thinks: Bool { think && mostReasoning != 0 }
+        /// Reasoning that has to break off half-way does more harm than good. With a smaller limit than this, `think = false` gives better answers, unless they should be short.
+        public static let roomToThink = 2048
+        static let keptForAnswer = 1024, leastToThink = 64
+        var thinks: Bool { think && mostReasoning != 0 && (limit ?? .max) >= Request.leastToThink }
+        func reasoning(within limit: Int) -> Int { max(1, min(mostReasoning ?? .max, limit - min(limit / 2, Request.keptForAnswer))) }
         public init(_ conversation: [Message]) { input = .conversation(conversation) }
         public init(continuing text: String) { input = .text(text) }
     }
@@ -99,7 +104,7 @@ public actor Assistant {
                 }
             }
         }
-        var ended = false; let interruption = thinking ? r.mostReasoning.map { Dory.Interruption(after: max(1, $0), unless: OutputParser.thinkEnd, tokens: tokenizer.encode(Assistant.enough) + [OutputParser.thinkEnd]) } : nil
+        var ended = false; let interruption = thinking ? Dory.Interruption(after: r.reasoning(within: limit), unless: OutputParser.thinkEnd, tokens: tokenizer.encode(Assistant.enough) + [OutputParser.thinkEnd]) : nil
         let a = try model.write(after: prompt, limit: limit, loops: r.loops ?? loops, sampling: r.sampling, guide: r.call == .free ? guide : nil, interruption: interruption, guess: r.guess, draft: nil, reuse: true) { token in
             if Dory.ends.contains(token) { ended = true; return false }
             if chat { send(parser.add(token)) } else { let s = plain.add(token); if !s.isEmpty { send([.text(s)]) } }

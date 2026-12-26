@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 (2026-12-26)
+
+- Reasoning no longer uses up `max_tokens`. A request that allows less than 2,048 tokens and does not mention reasoning is answered at once, and otherwise half of the limit, at most 1,024 tokens, is kept for the answer. Before, programs
+  with a small limit got empty answers. `dory --max-tokens` follows the same rule, and `limit` in the Swift package keeps room for the answer, too.
+- `/v1/models` says that the model reads and writes text and which parameters it takes, in the fields that OpenRouter uses (`architecture`, `supported_parameters`). Programs such as SurfSense read them to tell what a model is for.
+
 ## 0.1.2 (2026-12-26)
 
 - `null` in a request means that the field was not given, in all APIs. Before, requests with `"tools": null`, `"stop": null` and the like were refused, which some programs send, PrivateGPT among them.

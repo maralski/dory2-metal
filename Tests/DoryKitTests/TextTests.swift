@@ -74,6 +74,11 @@ private struct Rendered { let messages: [Message], tools: [Tool], think, briefly
         #expect(OutputParser.call("<function=f>\n<parameter=code>\nline 1\n  line </parameter> 2\n\n</parameter>\n</function>", [])?.arguments["code"]?.string == "line 1\n  line </parameter> 2\n")
         #expect(OutputParser.call("<function=now>\n</function>", [])?.arguments == [:]); #expect(OutputParser.call("no call", []) == nil)
     }
+    @Test func keepsRoomForTheAnswer() {
+        var r = Assistant.Request([Message(.user, "Hi")]); r.mostReasoning = 8192; #expect(r.thinks); #expect([256, 1000, 2048, 4096, 9216, 32_000].map(r.reasoning) == [128, 500, 1024, 3072, 8192, 8192])
+        r.mostReasoning = 300; #expect(r.reasoning(within: 4096) == 300); r.mostReasoning = nil; #expect(r.reasoning(within: 50_000) == 48_976); #expect(r.reasoning(within: 1) == 1)
+        for (limit, thinks) in [(1, false), (63, false), (64, true)] { r.limit = limit; #expect(r.thinks == thinks) }; r.think = false; #expect(!r.thinks)
+    }
     @Test func findsStopsAcrossPieces() {
         var f = StopFinder(["END", "\n\n"]); #expect(f.add("abc E") == ("abc ", nil)); #expect(f.add("N") == ("", nil)); #expect(f.add("X\n") == ("ENX", nil)); let r = f.add("\nrest"); #expect(r.0 == "" && r.found == "\n\n")
         var g = StopFinder(["END"]); #expect(g.add("fine EN") == ("fine ", nil)); #expect(g.rest() == "EN")

@@ -30,7 +30,7 @@ public final class DoryServer: Sendable {
         public var log: (@Sendable (String) -> Void)?
         public init() {}
     }
-    public static let version = "0.1.2"
+    public static let version = "0.1.3"
     private let http: HTTPServer
     public init(_ backend: Backend, _ settings: Settings = Settings()) throws { let api = API(backend, settings); http = try HTTPServer(host: settings.host, port: settings.port, patience: settings.patience) { try await api.handle($0, $1) } }
     /// Starts to listen, and returns the port.
@@ -120,10 +120,12 @@ struct API: Sendable {
     }
     /// What programs read from other servers to find out what a model can do, under the names that several of them use.
     private func card(_ id: String) -> JSON {
-        let k = API.models.firstIndex(of: id) ?? 0, n = JSON(backend.context)
+        let k = API.models.firstIndex(of: id) ?? 0, n = JSON(backend.context), kinds: JSON = ["modality": "text->text", "input_modalities": ["text"], "output_modalities": ["text"]]
         return ["id": .string(id), "object": "model", "created": JSON(started), "owned_by": "nvidia", "root": .string(Library.repository), "display_name": .string("Dory2.0-4B" + (k == 0 ? "" : k == 1 ? ", 1 loop" : ", \(k) loops")),
-                "max_model_len": n, "context_length": n, "context_window": n, "capabilities": ["text", "chat", "tools", "reasoning"]]
+                "max_model_len": n, "context_length": n, "context_window": n, "capabilities": ["text", "chat", "tools", "reasoning"], "architecture": kinds, "supported_parameters": API.parameters]
     }
+    static let parameters: JSON = ["max_tokens", "temperature", "top_p", "top_k", "min_p", "seed", "stop", "frequency_penalty", "presence_penalty", "repetition_penalty", "logit_bias",
+                                   "tools", "tool_choice", "response_format", "structured_outputs", "reasoning"]
     /// Compares in the same time wherever the first difference is.
     private static func same(_ a: String, _ b: String) -> Bool { let x = Array(a.utf8), y = Array(b.utf8); return x.count == y.count && zip(x, y).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0 }
 
@@ -169,6 +171,14 @@ struct API: Sendable {
         }
     }
     static func seed(_ f: Fields) throws -> UInt64 { try f.int("seed", Int.min...Int.max).map { UInt64(truncatingIfNeeded: $0) & 0xFFFF_FFFF } ?? UInt64.random(in: 0...0xFFFF_FFFF) }
+
+    /// Reasoning counts towards the limit. Where a request says nothing about it and leaves little room, as programs do that know only models without it, the model answers at once.
+    static func leaveOutReasoning(_ r: inout Assistant.Request, _ x: JSON) {
+        func says(_ x: JSON?, _ names: [String]) -> Bool { names.contains { x?.given($0) != nil } }
+        let asked = says(x, ["reasoning_effort", "thinking", "enable_thinking", "think", "thinking_budget", "thinking_budget_tokens"]) || says(x.given("reasoning"), ["effort", "enabled", "max_tokens", "summary"])
+            || says(x.given("chat_template_kwargs"), ["enable_thinking", "medium_effort", "thinking_budget"])
+        if !asked, (r.limit ?? .max) < Assistant.Request.roomToThink { r.think = false }
+    }
 
     /// How much to think. NVIDIA trained two ways, a normal one and a shorter one, besides none at all.
     static func effort(_ r: inout Assistant.Request, _ level: String?) throws {

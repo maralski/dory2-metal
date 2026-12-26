@@ -19,8 +19,11 @@ The model writes out its reasoning first, and the APIs return it apart from the 
 
 In Chat Completions, `reasoning: {"enabled": false}`, `thinking: {"type": "disabled"}`, `enable_thinking: false` and `chat_template_kwargs.enable_thinking: false` turn it off, too.
 
-Reasoning counts towards `max_tokens`. Now and then the model goes round in circles instead of answering, at worst until the context is full, so the server makes it answer after 8192 tokens of reasoning. `dory serve --think-limit N` changes
-that number, and 0 removes the limit. A request can ask for less with `thinking.budget_tokens` (Anthropic), `thinking_budget`, `thinking_budget_tokens` or `reasoning.max_tokens`.
+Reasoning counts towards `max_tokens`, so half of that, at most 1,024 tokens, is always kept for the answer. Where a request allows less than 2,048 and does not mention reasoning, the model answers at once: reasoning that has to break off
+half-way does more harm than good, and a program that asks for a title in 12 tokens gets one. With less than 64 it answers at once in any case.
+
+Now and then the model goes round in circles instead of answering, at worst until the context is full, so the server makes it answer after 8192 tokens of reasoning. `dory serve --think-limit N` changes that number, and 0 removes
+the limit. A request can ask for less with `thinking.budget_tokens` (Anthropic), `thinking_budget`, `thinking_budget_tokens` or `reasoning.max_tokens`.
 
 ## OpenAI
 

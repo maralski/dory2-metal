@@ -97,6 +97,15 @@ final class Echo: Backend, @unchecked Sendable {
         var s = DoryServer.Settings(); s.mostReasoning = nil; try await with(s) { _ = try await get($0, "/api/chat", method: "POST", ["Content-Type": "application/json"], body: #"{"messages": [{"role": "user", "content": "hi"}], "stream": false}"#) }; #expect(echo.last.mostReasoning == nil)
     }
     @Test(arguments: [("none", false, false), ("low", true, true), ("high", true, false)]) func chatThinksAsMuchAsAsked(_ x: (String, Bool, Bool)) async throws { _ = try await post("/v1/chat/completions", ["messages": user("hi"), "reasoning_effort": .string(x.0)]); #expect(echo.last.think == x.1); #expect(echo.last.briefly == x.2) }
+    /// Many programs ask for a title with a limit of a dozen tokens and know nothing about reasoning.
+    @Test(arguments: ["/v1/chat/completions", "/v1/responses", "/api/chat"]) func answersAtOnceWhereLittleRoomIsLeft(_ path: String) async throws {
+        func thinks(_ limit: Int, _ more: [JSON.Member] = []) async throws -> Bool {
+            let n = JSON(limit), size: JSON.Member = path == "/api/chat" ? .init("options", ["num_predict": n]) : path == "/v1/responses" ? .init("max_output_tokens", n) : .init("max_tokens", n)
+            #expect(try await post(path, .object([.init(path == "/v1/responses" ? "input" : "messages", user("hi")), .init("stream", false), size] + more)).status == 200); return echo.last.think
+        }
+        let asked: JSON.Member = path == "/api/chat" ? .init("think", true) : path == "/v1/responses" ? .init("reasoning", ["effort": "high"]) : .init("reasoning_effort", "high")
+        #expect(try await !thinks(12)); #expect(try await !thinks(Assistant.Request.roomToThink - 1)); #expect(try await thinks(Assistant.Request.roomToThink)); #expect(try await thinks(500, [asked]))
+    }
     @Test(arguments: [["reasoning": ["enabled": false]], ["reasoning": ["effort": "none"]], ["thinking": ["type": "disabled"]], ["enable_thinking": false], ["chat_template_kwargs": ["enable_thinking": false]]] as [JSON]) func chatKnowsManyWaysToTurnThinkingOff(_ x: JSON) async throws {
         _ = try await post("/v1/chat/completions", .object([.init("messages", user("hi"))] + x.object!)); #expect(!echo.last.think)
     }
@@ -175,7 +184,7 @@ final class Echo: Backend, @unchecked Sendable {
     // MARK: Ollama
 
     @Test func ollama() async throws {
-        let r = try await post("/api/chat", ["model": "dory2-4b:latest", "messages": user("hi"), "options": ["num_predict": 9, "temperature": 0.5, "stop": ["X"]]]), lines = r.text.split(separator: "\n").map { try! JSON(parsing: String($0)) }; #expect(r.headers["content-type"] == "application/x-ndjson")
+        let r = try await post("/api/chat", ["model": "dory2-4b:latest", "messages": user("hi"), "think": true, "options": ["num_predict": 9, "temperature": 0.5, "stop": ["X"]]]), lines = r.text.split(separator: "\n").map { try! JSON(parsing: String($0)) }; #expect(r.headers["content-type"] == "application/x-ndjson")
         #expect(lines.compactMap { $0["message"]?["content"]?.string }.joined() == "You said: hi 🙂"); #expect(lines.compactMap { $0["message"]?["thinking"]?.string }.joined() == "Let me think."); #expect(lines.last?["done"] == true); #expect(lines.last?["eval_count"] == 5); #expect(lines.dropLast().allSatisfy { $0["done"] == false }); #expect(echo.last.limit == 9); #expect(echo.last.stop == ["X"])
         let c = try await post("/api/chat", ["messages": user("call"), "tools": [ServerTests.tool], "stream": false, "think": false]).json; #expect(c["message"]?["tool_calls"]?.array?[0]["function"]?["arguments"] == ["a": 1, "b": "zwei"]); #expect(!echo.last.think)
         #expect(try await post("/api/generate", ["prompt": "hi", "system": "S", "stream": false, "format": "json"]).json["response"] == "You said: hi 🙂"); #expect(echo.last.format != nil); _ = try await post("/api/generate", ["prompt": "hi", "raw": true, "stream": false]); if case .text(let s) = echo.last.input { #expect(s == "hi") } else { Issue.record() }
@@ -185,7 +194,7 @@ final class Echo: Backend, @unchecked Sendable {
 
     // MARK: HTTP
 
-    @Test func listsModels() async throws { var s = DoryServer.Settings(); s.aliases = ["gpt-4o"]; try await with(s) { (u: URL) async throws -> Void in #expect(try await get(u, "/v1/models").json["data"]?.array?.count == 5); let k4 = try await get(u, "/v1/models/dory2-4b-k4").json; #expect(k4["display_name"] == "Dory2.0-4B, 4 loops"); #expect(k4["context_window"] == 1000); #expect(k4["capabilities"]?.array?.contains("tools") == true); #expect(try await get(u, "/v1/models/x").status == 404); #expect(try await get(u, "/v1/models/gpt-4o").status == 200); #expect(try await get(u, "/nothing").status == 404); #expect(try await get(u, "/v1/chat/completions").status == 405); #expect(try await get(u, "/health").json == ["status": "ok"]); #expect(try await get(u, "/", method: "HEAD").status == 200) } }
+    @Test func listsModels() async throws { var s = DoryServer.Settings(); s.aliases = ["gpt-4o"]; try await with(s) { (u: URL) async throws -> Void in #expect(try await get(u, "/v1/models").json["data"]?.array?.count == 5); let k4 = try await get(u, "/v1/models/dory2-4b-k4").json; #expect(k4["display_name"] == "Dory2.0-4B, 4 loops"); #expect(k4["context_window"] == 1000); #expect(k4["capabilities"]?.array?.contains("tools") == true); #expect(k4["architecture"]?["output_modalities"] == ["text"]); #expect(k4["supported_parameters"]?.array?.contains("tools") == true); #expect(try await get(u, "/v1/models/x").status == 404); #expect(try await get(u, "/v1/models/gpt-4o").status == 200); #expect(try await get(u, "/nothing").status == 404); #expect(try await get(u, "/v1/chat/completions").status == 405); #expect(try await get(u, "/health").json == ["status": "ok"]); #expect(try await get(u, "/", method: "HEAD").status == 200) } }
     @Test(arguments: ["/v1/v1/chat/completions", "/chat/completions", "/v1/chat/completions/"]) func forgivesAddresses(_ path: String) async throws { #expect(try await post(path, ["messages": user("hi")]).status == 200); #expect(API.path("/") == "/"); #expect(API.path("/v1/api/chat") == "/api/chat") }
     @Test func asksForTheKey() async throws {
         var s = DoryServer.Settings(); s.key = "secret"
@@ -218,7 +227,8 @@ final class Echo: Backend, @unchecked Sendable {
             var r = URLRequest(url: URL(string: "/v1/chat/completions", relativeTo: u)!); r.httpMethod = "POST"; r.httpBody = Data((["messages": user("forever"), "stream": true] as JSON).compact.utf8)
             let s = URLSession(configuration: .ephemeral), (bytes, _) = try await s.bytes(for: r); var n = 0; for try await _ in bytes.lines { n += 1; if n > 5 { break } }; s.invalidateAndCancel()
             for _ in 0..<200 where !echo.stopped { try await Task.sleep(nanoseconds: 10_000_000) }; #expect(echo.stopped)
-            r.httpBody = Data((["messages": user("forever")] as JSON).compact.utf8); let q = r, t = Task { try await URLSession.shared.data(for: q) }; try await Task.sleep(nanoseconds: 200_000_000); #expect(!echo.stopped); t.cancel()          // also if it waits for the whole answer
+            r.httpBody = Data((["messages": user("forever")] as JSON).compact.utf8); let q = r, t = Task { try await URLSession.shared.data(for: q) }          // also if it waits for the whole answer
+            for _ in 0..<200 where echo.stopped { try await Task.sleep(nanoseconds: 10_000_000) }; try await Task.sleep(nanoseconds: 100_000_000); #expect(!echo.stopped); t.cancel()
             for _ in 0..<200 where !echo.stopped { try await Task.sleep(nanoseconds: 10_000_000) }; #expect(echo.stopped)
         }
     }

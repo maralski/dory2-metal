@@ -67,6 +67,10 @@ struct ModelTests {
         #expect(n > 30 && n < 60); #expect(x.reasoning.contains("long enough")); #expect(!x.text.isEmpty); #expect(!x.text.contains("think>")); #expect(x.finish == .end)
         r.mostReasoning = 0; #expect(try await all(r).reasoning.isEmpty); r.mostReasoning = 100_000; #expect(try await !all(r).reasoning.contains("long enough"))
     }
+    @Test(arguments: [12, 63, 64, 400]) func alwaysHasRoomForTheAnswer(_ limit: Int) async throws {           // a program that asks for a title in 12 tokens wants a title
+        var r = ask("Invent a title of two words for a story in which a lighthouse keeper finds a map. Consider at least ten ideas and compare them all before you choose.", think: true); r.limit = limit; let x = try await all(r)
+        #expect(!x.text.isEmpty); #expect(x.reasoning.isEmpty == (limit < 64)); #expect(ModelTests.words.encode(x.reasoning).count < limit / 2 + 30); #expect(x.answer.tokens.count <= limit)
+    }
     @Test func callsATool() async throws {
         var r = ask("What is the weather in Oslo for the next 3 days?", think: true); r.tools = [ModelTests.weather, ModelTests.clock]; let x = try await all(r)
         #expect(x.finish == .calls); #expect(x.calls.first?.name == "get_weather"); #expect(x.calls.first?.arguments["city"]?.string?.contains("Oslo") == true); #expect(x.calls.first?.arguments["days"]?.int == 3)
