@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `dory serve --think-limit N` lets the model reason in answers with a limit below 2,048 tokens, too, as `dory --think-limit N` does. In 0.1.3 the server answered such requests at once in any case.
+
 ## 0.1.3 (2026-12-26)
 
 - Reasoning no longer uses up `max_tokens`. A request that allows less than 2,048 tokens and does not mention reasoning is answered at once, and otherwise half of the limit, at most 1,024 tokens, is kept for the answer. Before, programs

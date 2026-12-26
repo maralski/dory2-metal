@@ -106,6 +106,14 @@ final class Echo: Backend, @unchecked Sendable {
         let asked: JSON.Member = path == "/api/chat" ? .init("think", true) : path == "/v1/responses" ? .init("reasoning", ["effort": "high"]) : .init("reasoning_effort", "high")
         #expect(try await !thinks(12)); #expect(try await !thinks(Assistant.Request.roomToThink - 1)); #expect(try await thinks(Assistant.Request.roomToThink)); #expect(try await thinks(500, [asked]))
     }
+    /// Whoever sets a limit for reasoning wants reasoning.
+    @Test(arguments: ["/v1/chat/completions", "/v1/responses", "/api/chat"]) func reasonsInShortAnswersIfToldTo(_ path: String) async throws {
+        var s = DoryServer.Settings(); s.reasonsInShortAnswers = true; s.mostReasoning = 500
+        let size: JSON.Member = path == "/api/chat" ? .init("options", ["num_predict": 1000]) : path == "/v1/responses" ? .init("max_output_tokens", 1000) : .init("max_tokens", 1000)
+        let body = JSON.object([.init(path == "/v1/responses" ? "input" : "messages", user("hi")), .init("stream", false), size])
+        let status = try await with(s) { try await get($0, path, method: "POST", ["Content-Type": "application/json"], body: body.compact).status }
+        #expect(status == 200); #expect(echo.last.think); #expect(echo.last.mostReasoning == 500)
+    }
     @Test(arguments: [["reasoning": ["enabled": false]], ["reasoning": ["effort": "none"]], ["thinking": ["type": "disabled"]], ["enable_thinking": false], ["chat_template_kwargs": ["enable_thinking": false]]] as [JSON]) func chatKnowsManyWaysToTurnThinkingOff(_ x: JSON) async throws {
         _ = try await post("/v1/chat/completions", .object([.init("messages", user("hi"))] + x.object!)); #expect(!echo.last.think)
     }

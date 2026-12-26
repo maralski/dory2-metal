@@ -24,6 +24,8 @@ public final class DoryServer: Sendable {
         public var origins: [String] = []
         /// Longest reasoning in tokens, for all requests; a request can ask for less. Nil sets no limit.
         public var mostReasoning: Int? = 8192
+        /// Reasons also where a request allows few tokens and does not mention reasoning. Otherwise the model answers such a request at once.
+        public var reasonsInShortAnswers = false
         /// Longest silence in a stream, in seconds. A request that waits longer, for example behind others, gets signs of life, as many programs give up after a minute or two.
         public var patience = 10.0
         /// Gets a line for every request.
@@ -173,11 +175,11 @@ struct API: Sendable {
     static func seed(_ f: Fields) throws -> UInt64 { try f.int("seed", Int.min...Int.max).map { UInt64(truncatingIfNeeded: $0) & 0xFFFF_FFFF } ?? UInt64.random(in: 0...0xFFFF_FFFF) }
 
     /// Reasoning counts towards the limit. Where a request says nothing about it and leaves little room, as programs do that know only models without it, the model answers at once.
-    static func leaveOutReasoning(_ r: inout Assistant.Request, _ x: JSON) {
+    func leaveOutReasoning(_ r: inout Assistant.Request, _ x: JSON) {
         func says(_ x: JSON?, _ names: [String]) -> Bool { names.contains { x?.given($0) != nil } }
         let asked = says(x, ["reasoning_effort", "thinking", "enable_thinking", "think", "thinking_budget", "thinking_budget_tokens"]) || says(x.given("reasoning"), ["effort", "enabled", "max_tokens", "summary"])
             || says(x.given("chat_template_kwargs"), ["enable_thinking", "medium_effort", "thinking_budget"])
-        if !asked, (r.limit ?? .max) < Assistant.Request.roomToThink { r.think = false }
+        if !asked, !settings.reasonsInShortAnswers, (r.limit ?? .max) < Assistant.Request.roomToThink { r.think = false }
     }
 
     /// How much to think. NVIDIA trained two ways, a normal one and a shorter one, besides none at all.

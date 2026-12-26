@@ -13,7 +13,7 @@ extension API {
         var s = Sampling(); s.temperature = try o.double("temperature", 0...10) ?? s.temperature; s.topP = try o.double("top_p", 0...1) ?? s.topP; s.topK = max(0, try o.int("top_k", -1...Int.max) ?? 0); s.minP = try o.double("min_p", 0...1) ?? 0
         s.presencePenalty = try o.double("presence_penalty", -2...2) ?? 0; s.frequencyPenalty = try o.double("frequency_penalty", -2...2) ?? 0; s.repeatPenalty = try o.double("repeat_penalty", 0.01...10) ?? 1; s.seed = try API.seed(o); r.sampling = s
         r.stop = try o.strings("stop") ?? []; r.mostReasoning = settings.mostReasoning; r.limit = try o.int("num_predict", Int.min...Int.max).flatMap { $0 > 0 ? $0 : nil }
-        if let t = x.given("think") { if let b = t.bool { r.think = b } else { try API.effort(&r, t.string ?? "?") } }; API.leaveOutReasoning(&r, x)
+        if let t = x.given("think") { if let b = t.bool { r.think = b } else { try API.effort(&r, t.string ?? "?") } }; leaveOutReasoning(&r, x)
         if let form = x.given("format"), form != "" { if form == "json" { r.format = .json } else if form.object != nil { r.format = .schema(form) } else { throw APIError(.badRequest, "'format' must be json or a schema") } }
     }
     private func send(_ r: Assistant.Request, _ x: JSON, _ out: Reply, _ piece: @escaping (_ text: String, _ thinking: String?, _ calls: [ToolCall]) -> [JSON.Member]) async throws {

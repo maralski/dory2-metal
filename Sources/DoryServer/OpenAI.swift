@@ -13,7 +13,7 @@ extension API {
         if let k = x.given("reasoning") { let f = Fields(k); try API.effort(&r, try f.string("effort")); r.think = try f.bool("enabled") ?? r.think }           // OpenRouter's way
         if let t = x.given("thinking")?["type"]?.string { r.think = t != "disabled" }; r.think = try f.bool("enable_thinking") ?? r.think                       // DeepSeek's and Qwen's
         if let k = x.given("chat_template_kwargs") { let f = Fields(k); r.think = try f.bool("enable_thinking") ?? r.think; r.briefly = try f.bool("medium_effort") ?? r.briefly }
-        API.leaveOutReasoning(&r, x)
+        leaveOutReasoning(&r, x)
         if let form = x.given("response_format") {
             switch form["type"]?.string {
             case "text": break
