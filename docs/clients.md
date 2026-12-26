@@ -18,6 +18,7 @@ These have a setting of their own for it, so there is no address to type:
 | [Fabric](https://github.com/danielmiessler/Fabric) | vendor `Dory2-Metal` in `fabric --setup` | 1.4.650 |
 | [DeepChat](https://github.com/ThinkInAIXYZ/deepchat) | provider `dory2-metal` in the settings | 1.2.1 (now in beta) |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | `CLAUDE_MEM_OPENAI_COMPAT_PRESET=dory2-metal` | the release after 17.20.8 |
+| [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) | provider `dory2-metal` in the settings, or `llm_provider = "dory2_metal"` | the release after 1.3.14 |
 
 ## Codex (0.180.0)
 
