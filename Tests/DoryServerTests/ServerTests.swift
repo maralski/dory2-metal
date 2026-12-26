@@ -212,6 +212,7 @@ final class Echo: Backend, @unchecked Sendable {
         var s = DoryServer.Settings(); s.origins = ["https://chat.example"]
         try await with(s) { (u: URL) async throws -> Void in
             #expect(try await get(u, "/v1/models", ["Origin": "https://evil.example"]).status == 403); #expect(try await get(u, "/v1/models", ["Origin": "https://localhost.evil.example"]).status == 403); #expect(try await get(u, "/v1/models", ["Origin": "null"]).status == 403)
+            #expect(try await get(u, "/v1/models", ["Origin": "chrome-extension://abc"]).json["error"]?["message"]?.string?.hasSuffix("dory serve --allow-origin chrome-extension://abc") == true)
             for o in ["http://localhost:3000", "https://chat.example", "app://obsidian.md"] { #expect(try await get(u, "/v1/models", ["Origin": o]).headers["access-control-allow-origin"] == o) }
             let p = try await get(u, "/v1/chat/completions", method: "OPTIONS", ["Origin": "http://localhost:3000", "Access-Control-Request-Headers": "authorization,content-type"]); #expect(p.status == 204); #expect(p.headers["access-control-allow-headers"] == "authorization,content-type")
         }

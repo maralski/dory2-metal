@@ -32,7 +32,7 @@ public final class DoryServer: Sendable {
         public var log: (@Sendable (String) -> Void)?
         public init() {}
     }
-    public static let version = "0.1.4"
+    public static let version = "0.1.5"
     private let http: HTTPServer
     public init(_ backend: Backend, _ settings: Settings = Settings()) throws { let api = API(backend, settings); http = try HTTPServer(host: settings.host, port: settings.port, patience: settings.patience) { try await api.handle($0, $1) } }
     /// Starts to listen, and returns the port.
@@ -88,7 +88,7 @@ struct API: Sendable {
     }
 
     private func route(_ r: HTTPRequest, _ out: Reply) async throws {
-        if let o = r.headers["origin"], !mayAsk(o) { throw APIError(.forbidden, "web pages from \(o) may not use this server; see --allow-origin") }
+        if let o = r.headers["origin"], !mayAsk(o) { throw APIError(.forbidden, "pages from \(o) may not use this server" + (o == "null" ? "" : "; to allow them, start it with: dory serve --allow-origin \(o)")) }
         if r.method == "OPTIONS" { return try await out.send(.noContent, "text/plain", Data(), ["Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": r.headers["access-control-request-headers"] ?? "*", "Access-Control-Max-Age": "600"]) }
         let path = API.path(r.path), get = r.method == "GET" || r.method == "HEAD"
         if path == "/health", get { return try await out.send(["status": "ok"]) }

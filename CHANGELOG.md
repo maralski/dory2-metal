@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5 (2026-12-27)
+
+- Agents that end every prompt with one or two messages about the state of things, and replace them in the next prompt, no longer make the model read the whole conversation again at every step. The model's state is now remembered before each of the
+  last three messages, not only before the last one.
+- Long conversations are remembered while a program asks something else in between. Before, all remembered conversations had to share 2 GB, too little for 27,000 tokens with 4 loops; now it is an eighth of the Mac's memory. And when a place is needed,
+  the conversation that is quickest to read again goes, not the oldest one.
+- The answer to web pages and browser extensions that may not use the server names the command that allows them.
+
 ## 0.1.4 (2026-12-26)
 
 - `dory serve --think-limit N` lets the model reason in answers with a limit below 2,048 tokens, too, as `dory --think-limit N` does. In 0.1.3 the server answered such requests at once in any case.

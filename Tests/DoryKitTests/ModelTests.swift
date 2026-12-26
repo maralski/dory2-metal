@@ -53,6 +53,24 @@ struct ModelTests {
         for (talk, got) in [(x, a), (y, b), (z, c), (next(x, a), d)] { #expect(w.decode(try ask(talk, reuse: false).tokens) == w.decode(got.tokens)) }
     }
 
+    /// Agents often end every prompt with messages about the state of things, and replace them in the next one.
+    @Test func goesOnWhenTheLastMessagesAreReplaced() throws {
+        let m = ModelTests.model, w = ModelTests.words, long = String(repeating: "The harbour office keeps the tide tables on the wall. ", count: 60)
+        func ask(_ talk: [Message], reuse: Bool = true) throws -> Answer { try m.write(after: w.encode(Prompt(talk, think: false)), limit: 24, sampling: greedy, reuse: reuse) }
+        func notes(_ n: Int) -> [Message] { [Message(.user, "Note \(n) about the harbour: " + String(repeating: "the tide is at \(n) metres, ", count: 30)), Message(.user, "Note \(n) about the ships: " + String(repeating: "\(n) of them wait, ", count: 30))] }
+        let other = [Message(.system, "You love birds. " + long), Message(.user, "Name one bird.")]; try m.reset(); _ = try ask(other)
+        var talk = [Message(.system, "You love boats. " + long), Message(.user, "Tell me about boats. " + long)], a = try ask(talk + notes(0)), before = 0
+        for n in 1...6 {
+            before = w.encode(Prompt(talk, think: false)).count
+            talk += [Message(.assistant, w.decode(a.tokens.filter { !Dory.ends.contains($0) })), Message(.user, "Go on, number \(n).")]; a = try ask(talk + notes(n))
+            #expect(a.reused >= before - 8, "round \(n) read \(a.promptTokens - a.reused) tokens again"); #expect(a.reused < a.promptTokens - 300)
+        }
+        #expect(try ask(other).reused > 600)                                                                                              // no round took the place of another conversation
+        for n in 1...5 { _ = try ask([Message(.system, "Give this text a title, number \(n)."), Message(.user, "The harbour office keeps \(n) tide tables on the wall, and the ships wait for high water before they leave. " + String(repeating: "They wait. ", count: 20))]) }
+        let last = try ask(talk + notes(7)); #expect(last.reused >= before)                                                              // nor do short questions in between
+        #expect(w.decode(last.tokens) == w.decode(try ask(talk + notes(7), reuse: false).tokens))
+    }
+
     func all(_ r: Assistant.Request) async throws -> (reasoning: String, text: String, calls: [ToolCall], finish: Assistant.Finish, answer: Answer) {
         var x = (reasoning: "", text: "", calls: [ToolCall](), finish: Assistant.Finish.end, answer: Answer())
         for try await p in try await ModelTests.dory.get().respond(to: r) { switch p { case .reasoning(let s): x.reasoning += s; case .text(let s): x.text += s; case .call(let c): x.calls.append(c); case .done(let f, let a): x.finish = f; x.answer = a } }; return x

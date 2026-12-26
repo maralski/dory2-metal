@@ -109,12 +109,12 @@ public final class Dory {
     private struct Snapshot { let position: Int, state: MTLBuffer }
     /// Number of snapshots to keep of a text: 52 MB each with 4 loops, 17 MB with one.
     public var mostSnapshots = 8
-    /// Earlier texts that are kept besides the current one, and the memory they may take together. Programs often switch between conversations, or ask for a
-    /// title with one loop in the middle of a long one with four. With 0, only the current text is kept.
-    public var mostParked = 3, parkedBytes = 2 << 30
-    /// A text with all that is needed to go on with it. `asked` is the length of its last prompt.
+    /// Earlier texts that are kept besides the current one, and the memory they may take together: 1.2 GB for 16,000 tokens with 4 loops, 0.5 GB with one.
+    /// Programs often switch between conversations, or ask for a title with one loop in the middle of a long one with four. With 0, only the current text is kept.
+    public var mostParked = 3, parkedBytes = Int(ProcessInfo.processInfo.physicalMemory / 8)
+    /// A text with all that is needed to go on with it. `asked` is the length of its last prompt, `left` the time when another one took its place.
     private struct Held {
-        var full: Cursor, context: Int, text: [Int], snapshots: [Snapshot], loops: Int, asked: Int
+        var full: Cursor, context: Int, text: [Int], snapshots: [Snapshot], loops: Int, asked: Int, left = Date()
         var bytes: Int { full.memory.reduce(0) { $0 + $1.tables.length + ($1.inputs?.length ?? 0) + $1.caches.reduce(0) { $0 + $1.length } } + snapshots.reduce(0) { $0 + $1.state.length } }
         /// How many of the tokens `ids` need not be read again if they go on from here.
         func reach(_ ids: [Int], _ k: Int) -> Int {
@@ -129,8 +129,22 @@ public final class Dory {
     /// Leaves the current text for `next`, and keeps it if there is room.
     private func move(to next: Held) {
         var old = here; here = next; guard old.text.count >= 64, mostParked > 0 else { return }
-        if old.snapshots.count > 3 { old.snapshots = [old.snapshots[0]] + old.snapshots.suffix(2) }
-        parked.append(old); while parked.count > mostParked || parked.reduce(0, { $0 + $1.bytes }) > parkedBytes { parked.removeFirst() }
+        if old.snapshots.count > 4 { old.snapshots = [old.snapshots[0]] + old.snapshots.suffix(3) }
+        guard old.bytes <= parkedBytes else { return }; old.left = Date()
+        parked.append(old); while parked.count > mostParked || parked.reduce(0, { $0 + $1.bytes }) > parkedBytes { parked.remove(at: leastMissed()) }
+    }
+    /// The parked text that is quickest to read again. What another text starts with, too, does not count, and a text counts half after ten idle minutes, a
+    /// third after twenty and so on.
+    private func leastMissed() -> Int {
+        let all = [here] + parked, now = Date()
+        func loss(_ i: Int) -> Double { let t = all[i], known = all.indices.map { $0 == i ? 0 : all[$0].reach(t.text + [0], t.loops) }.max()!; return Double(t.text.count - known) / (1 + now.timeIntervalSince(t.left) / 600) }
+        let losses = parked.indices.map { loss($0 + 1) }; return losses.indices.min { losses[$0] < losses[$1] }!
+    }
+    /// Whether the text `ids`, which shares `n` tokens with the current one, has its last answer behind them. Then a program has replaced notes that it adds
+    /// at the end of every prompt, and nobody will go on with the old version.
+    private func hasAnswer(_ ids: [Int], after n: Int) -> Bool {
+        let answer = text[min(asked, text.count)...], said = Array((answer.lastIndex(of: OutputParser.thinkEnd).map { answer[($0 + 1)...] } ?? answer).dropFirst(2).prefix(12))
+        return said.count >= 4 && ids.indices.dropFirst(n).contains { ids[$0...].starts(with: said) }
     }
     /// An empty text, or one that starts with the first `n` tokens of the current one.
     private func newPlace(loops k: Int, tokens n: Int = 0) throws -> Held {
@@ -153,17 +167,17 @@ public final class Dory {
             if text.count < 64 || mostParked == 0 { try reset(loops: k) } else { move(to: try newPlace(loops: k)); try prepareDrafts() }
             return 0
         }
-        if n < asked - 256, mostParked > 0 { move(to: try newPlace(loops: k, tokens: n)) }       // another conversation that starts the same: the old one may go on, too
+        if n < asked - 256, mostParked > 0, !hasAnswer(ids, after: n) { move(to: try newPlace(loops: k, tokens: n)) }         // another conversation that starts the same: the old one may go on, too
         if full.settled <= n, full.seen > 0 { full.seen = n } else { copy(snapshots.last { $0.position == n }!, restore: true); full.seen = n; full.settled = n }
         text.removeLast(text.count - n); snapshots.removeAll { $0.position > n }; try prepareDrafts(); return n
     }
-    /// Remembers the state after the tokens read so far, so that a later text can go on from here.
-    func remember() throws {
+    /// Remembers the state after the tokens read so far, so that a later text can go on from here. The last `new` snapshots belong to the same prompt and stay.
+    func remember(new: Int = 0) throws {
         guard mostSnapshots > 0, full.settled == full.seen, full.seen > 0, snapshots.last?.position != full.seen else { return }
         if snapshots.count >= mostSnapshots {                         // give up the one with the smallest gap around it, but never the first
-            let p = snapshots.map(\.position) + [full.seen]
+            let p = snapshots.map(\.position) + [full.seen], last = p.count - 1
             func gap(_ i: Int) -> Int { p[i + 1] - p[i - 1] }
-            if p.count > 2, let i = (1..<p.count - 1).min(by: { gap($0) < gap($1) }) { snapshots.remove(at: i) } else { snapshots.removeFirst() }
+            if p.count > 2, let i = (1..<(last - new > 1 ? last - new : last)).min(by: { gap($0) < gap($1) }) { snapshots.remove(at: i) } else { snapshots.removeFirst() }
         }
         let size = used.reduce(0) { $0 + $1.tables.length + 3 * Memory.row * ($1.tables.length / Memory.table) }
         let s = Snapshot(position: full.seen, state: try gpu.buffer(size, "snapshot")); copy(s, restore: false); snapshots.append(s)
