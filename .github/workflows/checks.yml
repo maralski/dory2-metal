@@ -1,0 +1,30 @@
+name: Checks
+# What needs no Mac.
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "41 4 * * 1" }]                                # on Mondays: other people's pages move, too
+permissions: { contents: read }
+jobs:
+  files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: /home/linuxbrew/.linuxbrew/bin/brew install --quiet actionlint lychee && echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
+      - name: Workflows
+        run: actionlint
+      - name: Links in the documents                                # those to other sites only on Mondays, as such a site may be down at times
+        run: lychee --no-progress --include-fragments --max-retries 5 --accept '100..=399,403,429,500..=599' ${{ github.event_name != 'schedule' && '--offline' || '' }} README.md CHANGELOG.md SECURITY.md docs/*.md
+  formula:                                                          # those who installed from this repository get the same package as from the tap
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Same formula as in maralski/homebrew-tap              # which may be updated a moment later
+        run: |
+          for _ in $(seq 10); do
+            gh api repos/maralski/homebrew-tap/contents/Formula/dory2-metal.rb -H "Accept: application/vnd.github.raw" | diff - Formula/dory2-metal.rb && exit 0; sleep 30
+          done; exit 1

@@ -1,0 +1,19 @@
+name: Release
+# Tries the published program on a clean Mac, before the Homebrew formula points to it.
+on:
+  release: { types: [published] }
+  workflow_dispatch: { inputs: { tag: { description: "for example v0.1.7", required: true } } }
+permissions: { contents: read }
+jobs:
+  program:
+    runs-on: macos-26
+    timeout-minutes: 10
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", TAG: "${{ github.event.release.tag_name || inputs.tag }}" }
+    steps:
+      - run: gh release download "$TAG" --pattern "dory2-metal-${TAG#v}-macos-arm64.zip" && unzip -q ./*.zip && mv "dory2-metal-${TAG#v}" program && ls -l program
+      - run: '[ "$(program/dory --version)" = "dory2-metal ${TAG#v}" ]'
+      - run: codesign --verify --strict --verbose program/dory
+      - name: Notarized by Apple
+        run: spctl --assess --type open --context context:primary-signature -v program/dory
+      - name: Checksum for the formula
+        run: shasum -a 256 ./*.zip | tee -a "$GITHUB_STEP_SUMMARY"

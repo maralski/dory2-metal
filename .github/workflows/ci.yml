@@ -1,14 +1,33 @@
 name: CI
 on:
-  push: { branches: [main] }
-  pull_request:
+  push: { branches: [main], paths: &code [Sources/**, Tests/**, Package.swift, scripts/release.sh, .github/workflows/ci.yml] }
+  pull_request: { paths: *code }
 permissions: { contents: read }
 jobs:
   test:
     runs-on: macos-26
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: swift --version
-      - run: swift build -c release
+      - name: The program as it is published, but without the signature
+        run: zsh scripts/release.sh
+      - name: The model's tokenizer (17 MB) for the tests that compare with Hugging Face
+        run: |
+          of() { sed -n "s/.*$1 *\"\([0-9a-f]*\)\".*/\1/p" Sources/DoryKit/Library.swift; }            # the version and the checksum that the program itself uses
+          file=~/.dory2/dory2-4b-8bit/tokenizer.json; mkdir -p "$(dirname "$file")"
+          curl -fsSL --retry 5 --retry-all-errors -o "$file" "https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16/resolve/$(of 'revision =')/tokenizer.json"
+          echo "$(of '"tokenizer.json", [0-9_]*,')  $file" | shasum -a 256 -c
       # The tests that need the 4 GB model skip themselves here. All others run: tokenizer, prompts, guided JSON, and every API over real HTTP.
+      - name: Tests, with a check for data races
+        run: swift test --sanitize=thread
+      - name: Tests of the optimized program, with a check for memory errors
+        run: swift test -c release --sanitize=address -Xswiftc -enable-testing
+  oldest:                                                           # the README promises Xcode 26 or later
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo xcode-select --switch /Applications/Xcode_26.0.1.app && swift --version
+      - run: swift build -c release
       - run: swift test

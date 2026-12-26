@@ -1,7 +1,7 @@
 name: Retry
 # GitHub often has no Mac free. It then drops a job that has waited for 15 minutes and calls the run failed. This starts such jobs again.
 on:
-  workflow_run: { workflows: [CI, Install], types: [completed] }
+  workflow_run: { workflows: [CI, Checks, Release], types: [completed] }
 permissions: { actions: write }
 jobs:
   retry:

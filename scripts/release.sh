@@ -16,4 +16,7 @@ zip="$PWD/out/dory2-metal-$version-macos-arm64.zip"; rm -f "$zip"; ditto -c -k -
 if [[ -n "${DORY2_NOTARY_PROFILE:-}" ]]; then xcrun notarytool submit "$zip" --keychain-profile "$DORY2_NOTARY_PROFILE" --wait; fi
 [[ $("$folder/dory" --version) == "dory2-metal $version" ]]
 codesign --verify --strict "$folder/dory"
+# what the README promises: it needs nothing but Apple's own libraries, and macOS 14
+[[ -z $(otool -L "$folder/dory" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib|/System/Library)/') ]]
+[[ $(vtool -show-build "$folder/dory") == *"minos 14.0"* ]]
 shasum -a 256 "$zip"
