@@ -10,7 +10,7 @@ public enum JSON: Sendable, Equatable {
 
     public subscript(_ key: String) -> JSON? { if case .object(let m) = self { return m.last { $0.key == key }?.value }; return nil }
     /// The value of a key, unless it is missing or null.
-    public func given(_ key: String) -> JSON? { self[key].flatMap { $0 == .null ? nil : $0 } }
+    public func given(_ key: String) -> JSON? { if let v = self[key], v != .null { return v }; return nil }   // `$0 == .null ? nil : $0` would give back .null, as a JSON can be written nil
     public var string: String? { if case .string(let s) = self { return s }; return nil }
     public var bool: Bool? { if case .bool(let b) = self { return b }; return nil }
     public var double: Double? { if case .number(let n) = self, let d = Double(n), d.isFinite { return d }; return nil }

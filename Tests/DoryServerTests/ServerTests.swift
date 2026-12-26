@@ -199,6 +199,19 @@ final class Echo: Backend, @unchecked Sendable {
             let p = try await get(u, "/v1/chat/completions", method: "OPTIONS", ["Origin": "http://localhost:3000", "Access-Control-Request-Headers": "authorization,content-type"]); #expect(p.status == 204); #expect(p.headers["access-control-allow-headers"] == "authorization,content-type")
         }
     }
+    /// Many clients send null for what they leave open.
+    @Test(arguments: [
+        ("/v1/chat/completions", ["messages": [["role": "user", "content": "hi"]]], ["tools", "tool_choice", "stop", "temperature", "top_p", "max_tokens", "max_completion_tokens", "stream", "stream_options", "response_format", "seed", "reasoning_effort", "n", "logprobs", "logit_bias", "chat_template_kwargs"]),
+        ("/v1/completions", ["prompt": "hi"], ["stop", "temperature", "max_tokens", "stream", "suffix", "logprobs", "echo", "n", "best_of"]),
+        ("/v1/responses", ["input": "hi"], ["tools", "tool_choice", "instructions", "max_output_tokens", "temperature", "reasoning", "text", "previous_response_id", "stream", "store"]),
+        ("/v1/messages", ["max_tokens": 9, "messages": [["role": "user", "content": "hi"]]], ["tools", "tool_choice", "system", "stop_sequences", "temperature", "top_k", "thinking", "stream"]),
+        ("/api/chat", ["stream": false, "messages": [["role": "user", "content": "hi"]]], ["tools", "options", "format", "think", "keep_alive"]),
+        ("/api/generate", ["stream": false, "prompt": "hi"], ["system", "options", "format", "think", "suffix", "images"]),
+    ] as [(String, JSON, [String])]) func takesNullAsNotGiven(_ x: (String, JSON, [String])) async throws {
+        try await with { (u: URL) async throws -> Void in
+            for k in x.2 { let r = try await get(u, x.0, method: "POST", body: JSON.object(x.1.object! + [.init(k, .null)]).compact); #expect(r.status == 200, "\(x.0) with \(k): null") }
+        }
+    }
     @Test func refusesBrokenBodies() async throws { try await with { (u: URL) async throws -> Void in for b in ["", "{", "[1]", "nothing"] { let r = try await get(u, "/v1/chat/completions", method: "POST", body: b); #expect(r.status == 400, "\(b)") } } }
     @Test func stopsTheModelWhenTheClientLeaves() async throws {
         try await with { (u: URL) async throws -> Void in
