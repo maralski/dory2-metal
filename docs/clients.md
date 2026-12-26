@@ -120,6 +120,41 @@ OPENAI_API_KEY=none MSWEA_COST_TRACKING=ignore_errors mini-swe-agent --model ope
   supports_schema: true
 ```
 
+## avante.nvim (main of 2026-12-27)
+
+In the options of `require("avante").setup`:
+
+```lua
+provider = "dory2-metal",
+providers = {
+  ["dory2-metal"] = {
+    __inherited_from = "openai",
+    endpoint = "http://127.0.0.1:8427/v1",
+    model = "dory2-4b",
+    context_window = 65536,
+    api_key_name = "",
+  },
+},
+```
+
+Tested on the Mac itself, where it found and repaired a mistake in a small Python file in about a minute.
+
+## GPT Researcher (main of 2026-12-26)
+
+`.env`:
+
+```env
+OPENAI_BASE_URL=http://127.0.0.1:8427/v1
+OPENAI_API_KEY=none
+FAST_LLM=openai:dory2-4b-k1
+SMART_LLM=openai:dory2-4b-k4
+STRATEGIC_LLM=openai:dory2-4b-k4
+CONTEXT_FILTER=keyword
+RETRIEVER=duckduckgo
+```
+
+The server has no embedding model, and `CONTEXT_FILTER=keyword` needs none. DuckDuckGo needs no key, but `pip install ddgs`. Tested on the Mac itself: a report of 1,666 words from eight sources took 14 minutes, while another job used the same GPU.
+
 ## qsv (30.0.0)
 
 `describegpt` writes descriptions, data dictionaries and tags for CSV files, and answers questions about them:
