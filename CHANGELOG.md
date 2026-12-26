@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 (2026-12-26)
+
+- `null` in a request means that the field was not given, in all APIs. Before, requests with `"tools": null`, `"stop": null` and the like were refused, which some programs send, PrivateGPT among them.
+
 ## 0.1.1 (2026-12-26)
 
 - `/v1/models` says what the model can do (`capabilities`, `context_window`, `display_name`, `root`), so that programs need not ask.
