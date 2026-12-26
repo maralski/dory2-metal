@@ -5,7 +5,7 @@
 ## Models and loops
 
 `GET /v1/models` lists `dory2-4b`, which uses the number of loops the server was started with (`--loops`, default 4), and `dory2-4b-k1` to `dory2-4b-k4`. A request can also say
-`"loops": 2`, or `"vllm_xargs": {"num_loops": 2}` as with NVIDIA's own server. An unknown model name gets the status 404; `--alias NAME` adds a name for programs that insist on one.
+`"loops": 2`, or `"vllm_xargs": {"num_loops": 2}` as with NVIDIA's own server. An unknown model name gets the status 404; `--alias NAME` adds a name, also to the list of models, for programs that insist on one.
 
 ## Reasoning
 

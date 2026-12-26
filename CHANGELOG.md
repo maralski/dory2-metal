@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7 (2026-12-27)
+
+- Names given with `dory serve --alias` are now in the lists of models (`/v1/models` and `/api/tags`), too: some programs look for their model there before they ask anything, qsv for one. An alias that ends in `:latest` works as well.
+
 ## 0.1.6 (2026-12-27)
 
 - Programs that wait only a minute or two for news no longer give up on an answer that they get as a whole, not as a stream. After ten silent seconds the server sends the headers and then blank lines, which JSON may start with, until the

@@ -7,7 +7,8 @@ names and shares no code with the Swift version, so a mistake in either one show
 
     python reference_model.py WEIGHTS                   loss on real text for 1 to 4 loops
     python reference_model.py WEIGHTS wrong             the same with one deliberate mistake at a time
-    python reference_model.py WEIGHTS scores K OUT.npy  exact scores for eval-text-K.json with K loops, for `dory-check accuracy`
+    python reference_model.py WEIGHTS scores K OUT.npy  exact scores for eval-text-K.json with K loops, for `dory-check accuracy`.
+                                                        A further argument names another text: [{"ids": [tokens], "prompt": how many of them come first}]
 
 WEIGHTS is the folder with NVIDIA's files. Needs torch, numpy, safetensors and tokenizers.
 """
@@ -177,8 +178,12 @@ if __name__ == "__main__":
     torch.set_num_threads(8); ck = Checkpoint(); base = Reference(ck)
     if part == "scores":
         import numpy as np
-        k, t = int(sys.argv[3]), time.time(); texts = json.loads((HERE / f"eval-text-{4 if k == 4 else 2}.json").read_text())
-        np.save(sys.argv[4], np.concatenate([base(x["ids"], k).numpy().astype(np.float16) for x in texts])); print(f"{k} loops: exact scores in {time.time() - t:.0f}s"); sys.exit()
+        k, t = int(sys.argv[3]), time.time(); texts = json.loads(pathlib.Path(sys.argv[5] if len(sys.argv) > 5 else HERE / f"eval-text-{4 if k == 4 else 2}.json").read_text())
+        out = np.lib.format.open_memmap(sys.argv[4], "w+", np.float16, (sum(len(x["ids"]) for x in texts), ck.cfg["vocab_size"])); at = 0
+        for x in texts:
+            memory = {}                                                          # in pieces, so that long texts need little memory
+            for i in range(0, len(x["ids"]), 256): y = base(x["ids"][i:i + 256], k, memory).numpy(); out[at:at + len(y)] = y; at += len(y)
+        out.flush(); print(f"{k} loops: exact scores in {time.time() - t:.0f}s"); sys.exit()
     tok = tokenizer(); ids = [ck.cfg["bos_token_id"]] + tok.encode(TEXT, add_special_tokens=False).ids
     if part == "loops":
         print(f"{len(ids)} tokens; first: {[tok.decode([i]) for i in ids[:9]]}", flush=True)

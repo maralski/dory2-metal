@@ -52,9 +52,12 @@ extension API {
     }
 
     private static let details: JSON = ["parent_model": "", "format": "safetensors", "family": "dory2", "families": ["dory2"], "parameter_size": "4.1B", "quantization_level": "Q8_0"]
-    private func entry(_ n: String) -> [JSON.Member] { [.init("name", .string(n + ":latest")), .init("model", .string(n + ":latest")), .init("size", 4_040_410_880), .init("digest", .string(String(Library.revision))), .init("details", API.details)] }
+    private func entry(_ name: String) -> [JSON.Member] {
+        let n = name.contains(":") ? name : name + ":latest"
+        return [.init("name", .string(n)), .init("model", .string(n)), .init("size", 4_040_410_880), .init("digest", .string(String(Library.revision))), .init("details", API.details)]
+    }
     private var day: String { ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: TimeInterval(started))) }
-    var ollamaTags: JSON { ["models": .array(API.models.map { .object(entry($0) + [.init("modified_at", .string(day))]) })] }
+    var ollamaTags: JSON { ["models": .array(names.map { .object(entry($0) + [.init("modified_at", .string(day))]) })] }
     var ollamaRunning: JSON { ["models": [.object(entry(API.model) + [.init("size_vram", 4_040_410_880), .init("context_length", JSON(backend.context)), .init("expires_at", "2100-01-01T00:00:00Z")])]] }
     func ollamaShow(_ x: JSON) throws -> JSON {
         _ = try loops(x["model"]?.string ?? x["name"]?.string)

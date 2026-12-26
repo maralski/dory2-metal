@@ -32,7 +32,7 @@ public final class DoryServer: Sendable {
         public var log: (@Sendable (String) -> Void)?
         public init() {}
     }
-    public static let version = "0.1.6"
+    public static let version = "0.1.7"
     private let http: HTTPServer
     public init(_ backend: Backend, _ settings: Settings = Settings()) throws { let api = API(backend, settings); http = try HTTPServer(host: settings.host, port: settings.port, patience: settings.patience) { try await api.handle($0, $1) } }
     /// Starts to listen, and returns the port.
@@ -48,12 +48,14 @@ struct API: Sendable {
 
     /// `dory2-4b` uses the number of loops the server was started with, `dory2-4b-k1` to `dory2-4b-k4` that many.
     static let models = [model] + (1...4).map { "\(model)-k\($0)" }
+    /// These and the names from `--alias`: a program with a fixed name may look it up in the list before it asks anything.
+    var names: [String] { API.models + settings.aliases.filter { !API.models.contains($0.lowercased()) } }
     /// The number of loops a name stands for, if it says.
     func loops(_ name: String?) throws -> Int? {
-        guard var n = name?.lowercased() else { return nil }; if n.hasSuffix(":latest") { n.removeLast(7) }
+        guard let given = name?.lowercased() else { return nil }; let n = given.hasSuffix(":latest") ? String(given.dropLast(7)) : given
         if let i = API.models.firstIndex(of: n) { return i == 0 ? nil : i }
-        if n == Library.repository.lowercased() || settings.aliases.contains(where: { $0.lowercased() == n }) { return nil }
-        throw APIError(.notFound, "there is no model '\(name!)' here, only \(API.models.joined(separator: ", "))", code: "model_not_found")
+        if n == Library.repository.lowercased() || settings.aliases.contains(where: { [given, n].contains($0.lowercased()) }) { return nil }
+        throw APIError(.notFound, "there is no model '\(name!)' here, only \(names.joined(separator: ", "))", code: "model_not_found")
     }
 
     /// Some programs add `/v1` to an address that has it already, others leave it out where it belongs.
@@ -99,7 +101,7 @@ struct API: Sendable {
         func post() throws { if r.method != "POST" { throw APIError(.notAllowed, "\(path) takes POST, not \(r.method)") } }
         switch path {
         case "/", "/api": try await out.send(.ok, "text/plain; charset=utf-8", Data("dory2-metal is running\n".utf8), [:])
-        case "/v1/models" where get: try await out.send(["object": "list", "data": .array(API.models.map(card))])
+        case "/v1/models" where get: try await out.send(["object": "list", "data": .array(names.map(card))])
         case _ where path.hasPrefix("/v1/models/") && get:
             let name = String(path.dropFirst(11)); _ = try loops(name); try await out.send(card(name))
         case "/v1/chat/completions": try post(); try await chat(try r.json(), out)

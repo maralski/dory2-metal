@@ -220,7 +220,20 @@ final class Echo: Backend, @unchecked Sendable {
 
     // MARK: HTTP
 
-    @Test func listsModels() async throws { var s = DoryServer.Settings(); s.aliases = ["gpt-4o"]; try await with(s) { (u: URL) async throws -> Void in #expect(try await get(u, "/v1/models").json["data"]?.array?.count == 5); let k4 = try await get(u, "/v1/models/dory2-4b-k4").json; #expect(k4["display_name"] == "Dory2.0-4B, 4 loops"); #expect(k4["context_window"] == 1000); #expect(k4["capabilities"]?.array?.contains("tools") == true); #expect(k4["architecture"]?["output_modalities"] == ["text"]); #expect(k4["supported_parameters"]?.array?.contains("tools") == true); #expect(try await get(u, "/v1/models/x").status == 404); #expect(try await get(u, "/v1/models/gpt-4o").status == 200); #expect(try await get(u, "/nothing").status == 404); #expect(try await get(u, "/v1/chat/completions").status == 405); #expect(try await get(u, "/health").json == ["status": "ok"]); #expect(try await get(u, "/", method: "HEAD").status == 200) } }
+    @Test func listsModels() async throws { var s = DoryServer.Settings(); s.aliases = ["gpt-4o"]; try await with(s) { (u: URL) async throws -> Void in #expect(try await get(u, "/v1/models").json["data"]?.array?.count == 6); let k4 = try await get(u, "/v1/models/dory2-4b-k4").json; #expect(k4["display_name"] == "Dory2.0-4B, 4 loops"); #expect(k4["context_window"] == 1000); #expect(k4["capabilities"]?.array?.contains("tools") == true); #expect(k4["architecture"]?["output_modalities"] == ["text"]); #expect(k4["supported_parameters"]?.array?.contains("tools") == true); #expect(try await get(u, "/v1/models/x").status == 404); #expect(try await get(u, "/v1/models/gpt-4o").status == 200); #expect(try await get(u, "/nothing").status == 404); #expect(try await get(u, "/v1/chat/completions").status == 405); #expect(try await get(u, "/health").json == ["status": "ok"]); #expect(try await get(u, "/", method: "HEAD").status == 200) } }
+    /// A program with a fixed name may look for it in the list first.
+    @Test func listsTheNamesItWasGiven() async throws {
+        var s = DoryServer.Settings(); s.aliases = ["openai/GPT-oss-20b", "qwen3:8b", "llama3:latest", "dory2-4b-k1"]
+        try await with(s) { (u: URL) async throws -> Void in
+            #expect(try await get(u, "/v1/models").json["data"]?.array?.compactMap { $0["id"]?.string } == API.models + ["openai/GPT-oss-20b", "qwen3:8b", "llama3:latest"])
+            #expect(try await get(u, "/api/tags").json["models"]?.array?.suffix(3).compactMap { $0["name"]?.string } == ["openai/GPT-oss-20b:latest", "qwen3:8b", "llama3:latest"])
+            for n in ["openai/gpt-oss-20b", "openai/GPT-oss-20b:latest", "qwen3:8b", "llama3:latest"] {
+                let ask: JSON = ["model": .string(n), "messages": user("hi")]
+                #expect(try await get(u, "/v1/models/" + n).status == 200); #expect(try await get(u, "/v1/chat/completions", method: "POST", ["Content-Type": "application/json"], body: ask.compact).status == 200)
+            }
+            #expect(try await get(u, "/v1/models/qwen3").status == 404)
+        }
+    }
     @Test(arguments: ["/v1/v1/chat/completions", "/chat/completions", "/v1/chat/completions/"]) func forgivesAddresses(_ path: String) async throws { #expect(try await post(path, ["messages": user("hi")]).status == 200); #expect(API.path("/") == "/"); #expect(API.path("/v1/api/chat") == "/api/chat") }
     @Test func asksForTheKey() async throws {
         var s = DoryServer.Settings(); s.key = "secret"
