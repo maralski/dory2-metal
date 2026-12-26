@@ -26,7 +26,10 @@ struct APIError: Error { var status: Status, message: String, code: String?; ini
 /// Where an answer goes: all at once, or bit by bit.
 protocol Reply: Sendable {
     func send(_ status: Status, _ type: String, _ body: Data, _ headers: [String: String]) async throws
-    func begin(_ type: String) async throws
+    /// Says that the answer will be a stream. While there is nothing to say for a while, `idle` is sent, so that the other side goes on waiting.
+    func stream(_ type: String, idle: String)
+    /// Sends the head of a stream, unless it was sent while waiting.
+    func begin() async throws
     func write(_ s: String) async throws
     func end() async throws
 }
@@ -39,17 +42,18 @@ extension Reply {
 final class HTTPServer: Sendable {
     typealias Handler = @Sendable (HTTPRequest, Reply) async throws -> Void
     static let mostHeader = 64 << 10, mostBody = 64 << 20
-    private let listener: NWListener, handler: Handler, queue = DispatchQueue(label: "Dory HTTP", attributes: .concurrent)
+    private let listener: NWListener, handler: Handler, patience: TimeInterval, queue = DispatchQueue(label: "Dory HTTP", attributes: .concurrent)
 
-    init(host: String, port: UInt16, handler: @escaping Handler) throws {
+    /// `patience` is the longest silence in a stream, in seconds.
+    init(host: String, port: UInt16, patience: TimeInterval, handler: @escaping Handler) throws {
         guard let p = NWEndpoint.Port(rawValue: port) else { throw DoryError.network("\(port) is not a port") }
         let tcp = NWProtocolTCP.Options(); tcp.noDelay = true; let o = NWParameters(tls: nil, tcp: tcp); o.allowLocalEndpointReuse = true
         if host != "0.0.0.0" && host != "::" { o.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: p); listener = try NWListener(using: o) } else { listener = try NWListener(using: o, on: p) }
-        self.handler = handler
+        self.handler = handler; self.patience = patience
     }
     /// Starts to listen. Returns the port, which the system chose if 0 was asked for.
     func start() async throws -> UInt16 {
-        listener.newConnectionHandler = { [handler, queue] c in Task { await Connection(c, queue).serve(handler) } }
+        listener.newConnectionHandler = { [handler, queue, patience] c in Task { await Connection(c, queue, patience).serve(handler) } }
         return try await withCheckedThrowingContinuation { done in
             let once = Once(); let l = listener
             l.stateUpdateHandler = { s in
@@ -80,20 +84,22 @@ private actor Inbox {
 
 private final class Connection: Reply, @unchecked Sendable {
     private let c: NWConnection, inbox = Inbox(), queue: DispatchQueue
-    private var began = false, chunked = true, keep = true, headOnly = false, extra: [String: String] = [:]          // only touched by the task that serves the connection
-    init(_ c: NWConnection, _ q: DispatchQueue) { self.c = c; queue = q }
+    private var chunked = true, keep = true, headOnly = false, extra: [String: String] = [:]          // only changed by the task that serves the connection, before it handles a request
+    private let patience: TimeInterval, lock = NSLock()
+    private var began = false, spoke = Date(), kind: (type: String, idle: String)?, waiting: Task<Void, Never>?          // behind the lock, as the waiting task uses them too
+    init(_ c: NWConnection, _ q: DispatchQueue, _ patience: TimeInterval) { self.c = c; queue = q; self.patience = patience }
 
     func serve(_ handler: @escaping HTTPServer.Handler) async {
         c.start(queue: queue); receive(); defer { c.cancel() }
         do {
             while keep, let r = try await next() {
-                began = false; headOnly = r.method == "HEAD"; extra = API.cors(r); let inbox = inbox
+                lock.withLock { began = false; kind = nil }; defer { finished() }; headOnly = r.method == "HEAD"; extra = API.cors(r); let inbox = inbox
                 do {
                     let work = Task { try await handler(r, self) }; await inbox.whenClosed { work.cancel() }
                     try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
                     await inbox.whenClosed(nil)
-                } catch let e as APIError where !began { try await send(e.status, ["error": ["message": .string(e.message)]]) }
-                if began { return }                                  // the answer broke off in the middle
+                } catch let e as APIError { try await send(e.status, ["error": ["message": .string(e.message)]]) }
+                if lock.withLock({ began }) { return }               // the answer broke off in the middle
             }
         } catch let e as APIError { keep = false; try? await send(e.status, ["error": ["message": .string(e.message)]]) } catch {}
     }
@@ -120,7 +126,7 @@ private final class Connection: Reply, @unchecked Sendable {
         _ = await inbox.take(head!.upperBound); chunked = first[2] != "HTTP/1.0"; let wish = headers["connection"]?.lowercased(); keep = wish != "close" && (chunked || wish == "keep-alive")
         let coded = headers["transfer-encoding"]?.lowercased(), length = headers["content-length"]
         if coded != nil && length != nil { throw APIError(.badRequest, "both a length and chunks") }
-        if headers["expect"]?.lowercased() == "100-continue", coded != nil || length != nil { try await out(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) }
+        if headers["expect"]?.lowercased() == "100-continue", coded != nil || length != nil { try await out { Data("HTTP/1.1 100 Continue\r\n\r\n".utf8) } }
         if let coded { guard coded == "chunked" else { throw APIError(.notImplemented, "unknown transfer encoding") }; r.body = try await chunks() }
         else if let length { guard let n = Int(length), n >= 0 else { throw APIError(.badRequest, "a wrong Content-Length") }; r.body = try await bytes(n) }
         return r
@@ -148,17 +154,44 @@ private final class Connection: Reply, @unchecked Sendable {
 
     // MARK: writing
 
-    private func out(_ d: Data) async throws { try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in c.send(content: d, completion: .contentProcessed { e in if let e { done.resume(throwing: e) } else { done.resume() } }) } }
+    /// Sends what `make` returns, if anything. Nothing else is sent between the two.
+    private func out(_ make: () -> Data?) async throws {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            lock.withLock {
+                guard let d = make() else { return done.resume() }; spoke = Date()
+                c.send(content: d, completion: .contentProcessed { e in if let e { done.resume(throwing: e) } else { done.resume() } })
+            }
+        }
+    }
     private func head(_ status: Status, _ headers: [(String, String)]) -> Data {
         Data(("HTTP/1.1 \(status.rawValue) \(status.words)\r\n" + (headers + extra.map { ($0.key, $0.value) } + [("Connection", keep ? "keep-alive" : "close")]).map { "\($0.0): \($0.1)\r\n" }.joined() + "\r\n").utf8)
     }
+    private func chunk(_ s: String) -> Data { let d = Data(s.utf8); return chunked ? Data((String(d.count, radix: 16) + "\r\n").utf8) + d + Data("\r\n".utf8) : d }
+    /// The head of a stream if it was not sent yet. Call it with the lock held.
+    private func opening() -> Data {
+        guard !began, let kind else { return Data() }; if !chunked { keep = false }; began = true
+        return head(.ok, [("Content-Type", kind.type), ("Cache-Control", "no-cache"), ("X-Accel-Buffering", "no")] + (chunked ? [("Transfer-Encoding", "chunked")] : []))
+    }
+    private func finished() { lock.withLock { waiting?.cancel(); waiting = nil; kind = nil } }
+
     func send(_ status: Status, _ type: String, _ body: Data, _ headers: [String: String]) async throws {
-        try await out(head(status, [("Content-Type", type), ("Content-Length", String(body.count))] + headers.map { ($0.key, $0.value) }) + (headOnly ? Data() : body))
+        if let k = lock.withLock({ began ? kind : nil }) {           // too late for a status, as with an error after some of the answer
+            let s = String(decoding: body, as: UTF8.self); try await write(k.type.hasPrefix("text/event-stream") ? "event: error\ndata: \(s)\n\n" : s + "\n"); return try await end()
+        }
+        finished(); try await out { head(status, [("Content-Type", type), ("Content-Length", String(body.count))] + headers.map { ($0.key, $0.value) }) + (headOnly ? Data() : body) }
     }
-    func begin(_ type: String) async throws {
-        if !chunked { keep = false }; began = true
-        try await out(head(.ok, [("Content-Type", type), ("Cache-Control", "no-cache"), ("X-Accel-Buffering", "no")] + (chunked ? [("Transfer-Encoding", "chunked")] : [])))
+    func stream(_ type: String, idle: String) {
+        lock.withLock {
+            kind = (type, idle); spoke = Date(); waiting?.cancel()
+            waiting = Task { [weak self, patience] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: UInt64(patience * 1e9 / 4)); guard let self else { return }
+                    do { try await self.out { !Task.isCancelled && self.kind != nil && Date().timeIntervalSince(self.spoke) >= patience ? self.opening() + self.chunk(idle) : nil } } catch { return }
+                }
+            }
+        }
     }
-    func write(_ s: String) async throws { let d = Data(s.utf8); if d.isEmpty { return }; try await out(chunked ? Data((String(d.count, radix: 16) + "\r\n").utf8) + d + Data("\r\n".utf8) : d) }
-    func end() async throws { if chunked { try await out(Data("0\r\n\r\n".utf8)); began = false } }
+    func begin() async throws { try await out { opening() } }
+    func write(_ s: String) async throws { if !s.isEmpty { try await out { chunk(s) } } }
+    func end() async throws { finished(); if chunked { try await out { began = false; return Data("0\r\n\r\n".utf8) } } }
 }

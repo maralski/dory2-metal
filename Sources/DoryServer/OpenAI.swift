@@ -34,7 +34,7 @@ extension API {
         func chunk(_ delta: JSON, _ finish: JSON = nil) -> String {
             let v: JSON = ["id": .string(id), "object": "chat.completion.chunk", "created": JSON(now), "model": .string(name), "choices": [["index": 0, "delta": delta, "logprobs": nil, "finish_reason": finish]]]; return "data: \(v.compact)\n\n"
         }
-        let pieces = try await start(r); try await out.begin("text/event-stream; charset=utf-8"); try await out.write(chunk(["role": "assistant", "content": ""])); var calls = 0
+        out.stream(API.events, idle: API.idle); let pieces = try await start(r); try await out.begin(); try await out.write(chunk(["role": "assistant", "content": ""])); var calls = 0
         for try await p in pieces {
             switch p {
             case .reasoning(let s): try await out.write(chunk(["reasoning_content": .string(s)]))
@@ -103,7 +103,7 @@ extension API {
         func choice(_ i: Int, _ s: String, _ finish: JSON) -> JSON { ["index": JSON(i), "text": .string(s), "logprobs": nil, "finish_reason": finish] }
         func request(_ s: String) throws -> Assistant.Request { var r = Assistant.Request(continuing: s); try common(&r, x); r.limit = try f.int("max_tokens", 1...Int.max) ?? 16; return r }
         if stream {
-            let r = try request(prompts[0]), pieces = try await start(r); try await out.begin("text/event-stream; charset=utf-8"); if echo { try await out.write("data: \(answer([choice(0, prompts[0], nil)], nil).compact)\n\n") }
+            let r = try request(prompts[0]); out.stream(API.events, idle: API.idle); let pieces = try await start(r); try await out.begin(); if echo { try await out.write("data: \(answer([choice(0, prompts[0], nil)], nil).compact)\n\n") }
             for try await p in pieces {
                 switch p {
                 case .text(let s): try await out.write("data: \(answer([choice(0, s, nil)], nil).compact)\n\n")

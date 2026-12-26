@@ -24,13 +24,15 @@ public final class DoryServer: Sendable {
         public var origins: [String] = []
         /// Longest reasoning in tokens, for all requests; a request can ask for less. Nil sets no limit.
         public var mostReasoning: Int? = 8192
+        /// Longest silence in a stream, in seconds. A request that waits longer, for example behind others, gets signs of life, as many programs give up after a minute or two.
+        public var patience = 10.0
         /// Gets a line for every request.
         public var log: (@Sendable (String) -> Void)?
         public init() {}
     }
     public static let version = "0.1.1"
     private let http: HTTPServer
-    public init(_ backend: Backend, _ settings: Settings = Settings()) throws { let api = API(backend, settings); http = try HTTPServer(host: settings.host, port: settings.port) { try await api.handle($0, $1) } }
+    public init(_ backend: Backend, _ settings: Settings = Settings()) throws { let api = API(backend, settings); http = try HTTPServer(host: settings.host, port: settings.port, patience: settings.patience) { try await api.handle($0, $1) } }
     /// Starts to listen, and returns the port.
     public func start() async throws -> Int { Int(try await http.start()) }
     public func stop() { http.stop() }
@@ -200,6 +202,7 @@ struct API: Sendable {
         mutating func next() async throws -> Assistant.Output? { if let f = first { first = nil; return f }; let n = try await rest.next(); if n == nil { try Task.checkCancellation() }; return n }
         func makeAsyncIterator() -> Pieces { self }
     }
+    static let events = "text/event-stream; charset=utf-8", idle = ": waiting\n\n"
     func start(_ r: Assistant.Request) async throws -> Pieces { var i = backend.respond(to: r).makeAsyncIterator(); let f = try await i.next(); if f == nil { try Task.checkCancellation() }; return Pieces(f, i) }
 
     /// Everything a model writes for a request, for answers that are sent as a whole.

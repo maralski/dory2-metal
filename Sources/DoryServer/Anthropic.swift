@@ -69,7 +69,7 @@ extension API {
             if !w.text.isEmpty { content.append(["type": "text", "text": .string(w.text)]) }; content += w.calls.map { use($0, $0.arguments) }; let e = why(w.finish)
             return try await out.send(["id": .string(id), "type": "message", "role": "assistant", "model": .string(name), "content": .array(content), "stop_reason": e.reason, "stop_sequence": e.stop, "usage": usage(w.answer)])
         }
-        let known = backend.tokens(of: r).count, pieces = try await start(r); try await out.begin("text/event-stream; charset=utf-8"); var at = 0, open: String?
+        let known = backend.tokens(of: r).count; out.stream(API.events, idle: API.idle); let pieces = try await start(r); try await out.begin(); var at = 0, open: String?
         func event(_ v: JSON) async throws { try await out.write("event: \(v["type"]!.string!)\ndata: \(v.compact)\n\n") }
         func delta(_ d: JSON) async throws { try await event(["type": "content_block_delta", "index": JSON(at), "delta": d]) }
         func close() async throws { guard let o = open else { return }; if o == "thinking" { try await delta(["type": "signature_delta", "signature": ""]) }; try await event(["type": "content_block_stop", "index": JSON(at)]); at += 1; open = nil }

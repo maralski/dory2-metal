@@ -3,6 +3,9 @@
 ## 0.1.1 (2026-12-26)
 
 - `/v1/models` says what the model can do (`capabilities`, `context_window`, `display_name`, `root`), so that programs need not ask.
+- Streams send a sign of life after 10 silent seconds, for example while a request waits behind others or while a tool call is written. Many programs give up after a minute or two of silence.
+- An error in the middle of a stream arrives as an `error` event.
+- Compiles with Swift 6.3 (Xcode 26) as well as 6.4.
 
 ## 0.1.0 (2026-12-26)
 

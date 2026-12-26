@@ -20,6 +20,7 @@ final class Echo: Backend, @unchecked Sendable {
         return AsyncThrowingStream { out in
             var a = Answer(); a.promptTokens = 7; a.reused = 3; a.tokens = [20, 21, 13, 22, 23]; a.seconds = 0.1; a.promptSeconds = 0.05
             if q == "too long" { return out.finish(throwing: DoryError.tooLong(tokens: 2000, limit: 1000)) }
+            if q.hasPrefix("slow") { let t = Task { try? await Task.sleep(nanoseconds: 700_000_000); if q == "slow and too long" { return out.finish(throwing: DoryError.tooLong(tokens: 2000, limit: 1000)) }; out.yield(.text("At last")); try? await Task.sleep(nanoseconds: 700_000_000); out.yield(.done(.end, a)); out.finish() }; out.onTermination = { _ in t.cancel() }; return }
             if q == "forever" { let t = Task { while !Task.isCancelled { out.yield(.text("on and ")); try? await Task.sleep(nanoseconds: 5_000_000) }; self.lock.withLock { self._stopped = true }; out.finish() }; out.onTermination = { _ in t.cancel() }; return }
             if r.think, case .conversation = r.input { out.yield(.reasoning("Let me ")); out.yield(.reasoning("think.")) }
             if q == "call" { out.yield(.call(ToolCall(id: "call_1", name: "add", arguments: ["a": 1, "b": "zwei"]))); out.yield(.call(ToolCall(id: "call_2", name: "now", arguments: [:]))); out.yield(.done(.calls, a)); return out.finish() }
@@ -42,6 +43,27 @@ final class Echo: Backend, @unchecked Sendable {
     func post(_ path: String, _ body: JSON, _ headers: [String: String] = [:]) async throws -> Got { try await with { try await get($0, path, method: "POST", headers.merging(["Content-Type": "application/json"]) { a, _ in a }, body: body.compact) } }
     func user(_ s: JSON) -> JSON { [["role": "user", "content": s]] }
     static let tool: JSON = ["type": "function", "function": ["name": "add", "description": "Adds", "parameters": ["type": "object", "properties": ["a": ["type": "integer"]]]]]
+
+    // MARK: waiting
+
+    @Test(arguments: [("/v1/chat/completions", "choices"), ("/v1/responses", "response"), ("/v1/messages", "message")]) func streamsGiveSignsOfLife(_ x: (String, String)) async throws {
+        var s = DoryServer.Settings(); s.patience = 0.1; let body = { (q: String) -> JSON in ["messages": self.user(.string(q)), "input": .string(q), "stream": true, "max_tokens": 50] }, h = ["Content-Type": "application/json"]
+        try await with(s) { (u: URL) async throws -> Void in
+            let a = try await get(u, x.0, method: "POST", h, body: body("slow").compact); #expect(a.status == 200); #expect(a.text.hasPrefix(": waiting\n\n")); #expect(a.text.components(separatedBy: ": waiting\n\n").count > 6)
+            let rest = a.text.replacingOccurrences(of: ": waiting\n\n", with: ""), whole = Got(status: 200, headers: [:], body: Data(rest.utf8)); #expect(rest.contains("At last")); #expect(whole.events.allSatisfy { $0.1 != "broken" }); #expect(whole.events.first?.1[x.1] != nil)
+            let b = try await get(u, x.0, method: "POST", h, body: body("slow and too long").compact); #expect(b.status == 200); let last = Got(status: 200, headers: [:], body: Data(b.text.replacingOccurrences(of: ": waiting\n\n", with: "").utf8)).events.last
+            #expect(last?.0 == "error"); #expect(last?.1["error"]?["message"]?.string?.contains("1000") == true)
+            #expect(try await get(u, x.0, method: "POST", h, body: body("too long").compact).status == 400)          // in time for a status
+            #expect(!(try await get(u, x.0, method: "POST", h, body: body("hi").compact)).text.contains("waiting"))
+        }
+    }
+    @Test func ollamaGivesSignsOfLife() async throws {
+        var s = DoryServer.Settings(); s.patience = 0.1
+        try await with(s) { (u: URL) async throws -> Void in
+            let lines = try await get(u, "/api/chat", method: "POST", ["Content-Type": "application/json"], body: (["messages": user("slow")] as JSON).compact).text.split(separator: "\n").map { try JSON(parsing: String($0)) }
+            #expect(lines.count > 6); #expect(lines.compactMap { $0["message"]?["content"]?.string }.joined() == "At last"); #expect(lines.filter { $0["done"] == true }.count == 1)
+        }
+    }
 
     // MARK: OpenAI, Chat Completions
 
