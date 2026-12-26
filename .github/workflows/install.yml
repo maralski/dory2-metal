@@ -10,10 +10,13 @@ jobs:
     strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15] } }
     runs-on: ${{ matrix.os }}
     steps:
-      - run: brew tap maralski/dory2-metal https://github.com/maralski/dory2-metal
-      - run: brew trust --formula maralski/dory2-metal/dory2-metal
-      - run: brew install dory2-metal
-      - run: brew test dory2-metal
+      - run: brew install maralski/tap/dory2-metal
+      - run: brew test maralski/tap/dory2-metal
       - run: dory --version && dory info && codesign --verify --strict "$(brew --prefix dory2-metal)/bin/dory"
       - name: Notarized by Apple
         run: spctl --assess --type open --context context:primary-signature -v "$(brew --prefix dory2-metal)/bin/dory"
+  same:                                                          # those who installed from this repository get the same package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: curl -fsSL https://raw.githubusercontent.com/maralski/homebrew-tap/main/Formula/dory2-metal.rb | diff - Formula/dory2-metal.rb

@@ -16,18 +16,10 @@ Dory2.0 passes each word through its middle layers one to four times. More loops
 You need a Mac with Apple silicon, macOS 14 or later, and 13 GB of free disk space while installing (4 GB stay).
 
 ```bash
-brew tap maralski/dory2-metal https://github.com/maralski/dory2-metal
+brew install maralski/tap/dory2-metal
 ```
 
-```bash
-brew trust --formula maralski/dory2-metal/dory2-metal
-```
-
-```bash
-brew install dory2-metal
-```
-
-(Older versions of Homebrew have no `brew trust` and do not need it. Without Homebrew, take the signed program from the [latest release](https://github.com/maralski/dory2-metal/releases/latest).)
+(Without Homebrew, take the signed program from the [latest release](https://github.com/maralski/dory2-metal/releases/latest).)
 
 ```bash
 dory pull
