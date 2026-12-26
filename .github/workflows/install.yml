@@ -16,6 +16,7 @@ jobs:
       - name: Notarized by Apple
         run: spctl --assess --type open --context context:primary-signature -v "$(brew --prefix dory2-metal)/bin/dory"
   same:                                                          # those who installed from this repository get the same package
+    if: github.event_name != 'release'                           # the formula follows the release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
