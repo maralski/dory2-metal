@@ -148,7 +148,9 @@ already read. `DoryServer` is a product too, to offer the APIs from your app. Th
 
 ## Limits
 
-- Text only: no images, no audio, no embeddings. The model was trained in English and other languages listed on [its card](https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16).
+- Text only: no images, no audio, no embeddings.
+- English is the only language that [NVIDIA's card](https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16) lists as supported. About 5 % of the training text was in eleven others: Arabic, Chinese, French, German, Hebrew, Hindi, Italian,
+  Japanese, Korean, Portuguese and Spanish. The model writes them, but with more mistakes: of 60 simple subtitles translated from English into German, Chinese, Japanese, Spanish and French with reasoning off, 10 contained a mistake.
 - One answer at a time. Further requests wait their turn.
 - It was only tested on an M3 Max with macOS 27. If something looks wrong on another Mac, `swift test` checks the GPU programs with the real weights; please open an issue with the result.
 - It runs this model only. For others, use [llama.cpp](https://github.com/ggml-org/llama.cpp), [Ollama](https://github.com/ollama/ollama) or [MLX](https://github.com/ml-explore/mlx-lm).
