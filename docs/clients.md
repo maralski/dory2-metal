@@ -6,8 +6,18 @@ Where a program insists on a key, `none` will do.
 Some advice for agents:
 
 - Their system messages are long, and the first answer has to wait until the model has read it: 27,000 tokens in Claude Code take over a minute with 4 loops. After that it is remembered, and the next request starts at once.
-- `dory2-4b-k1` reads and writes about twice as fast as `dory2-4b`, which runs 4 loops. It suits titles, summaries and other side jobs.
+- `dory2-4b-k1` reads and writes about twice as fast as `dory2-4b`, which runs 4 loops. It suits titles, summaries and other side jobs. For the agent itself stay with `dory2-4b`: it solved almost three times as many [programming tasks](../README.md#tested-with-agents).
 - This is a model of 4 billion parameters. It does small, clear tasks well. Do not expect it to work through a large repository alone.
+
+## Programs that know dory2-metal
+
+These have a setting of their own for it, so there is no address to type:
+
+| Program | Choose | Since |
+|---|---|---|
+| [Fabric](https://github.com/danielmiessler/Fabric) | vendor `Dory2-Metal` in `fabric --setup` | 1.4.650 |
+| [DeepChat](https://github.com/ThinkInAIXYZ/deepchat) | provider `dory2-metal` in the settings | the release after 1.2.0 |
+| [claude-mem](https://github.com/thedotmack/claude-mem) | `CLAUDE_MEM_OPENAI_COMPAT_PRESET=dory2-metal` | the release after 17.20.8 |
 
 ## Codex (0.180.0)
 

@@ -69,6 +69,7 @@ answer = client.chat.completions.create(model="dory2-4b", messages=[{"role": "us
 ```
 
 [docs/api.md](docs/api.md) lists what each API supports and what it does not. [docs/clients.md](docs/clients.md) has settings for Codex, Claude Code, opencode, goose, pi, Qwen Code, aider and others.
+[Fabric](https://github.com/danielmiessler/Fabric), [DeepChat](https://github.com/ThinkInAIXYZ/deepchat) and [claude-mem](https://github.com/thedotmack/claude-mem) list dory2-metal among their own providers; for the last two you need a version newer than 1.2.0 and 17.20.8.
 
 ## Speed
 
@@ -103,6 +104,16 @@ The texts for 1 to 3 loops and for 4 loops differ, so compare within a column.
 
 [Harbor](https://github.com/harbor-framework/harbor) runs agents in containers and checks what they did. Its `hello-world` task, in which an agent has to create a file with its own tools, passes with `dory2-4b` through
 ten of them: Terminus 2, Codex, Claude Code, opencode, goose, OpenHands, pi, Qwen Code, aider and mini-swe-agent. That shows that the APIs work, not how clever the model is.
+
+QuixBugs says more about the model: 40 small Python programs with one bug each, which the agent has to find and repair. Terminus 2 tried each of them once, with twice the usual time limit:
+
+| | 1 loop | 4 loops |
+|---|---|---|
+| Repaired | 10 of 40 | 28 of 40 |
+| Tokens written per task (median) | 8,242 | 3,149 |
+| Turns per task (median) | 11 | 5 |
+
+So use 4 loops for work with an agent. One loop writes faster, but here it needed more attempts and solved less. With a single try per task, a difference of a few tasks would mean nothing; this one is large.
 
 ## In an app
 
