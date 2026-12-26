@@ -162,7 +162,8 @@ public final class Dory {
         guard mostSnapshots > 0, full.settled == full.seen, full.seen > 0, snapshots.last?.position != full.seen else { return }
         if snapshots.count >= mostSnapshots {                         // give up the one with the smallest gap around it, but never the first
             let p = snapshots.map(\.position) + [full.seen]
-            if p.count > 2, let i = (1..<p.count - 1).min(by: { p[$0 + 1] - p[$0 - 1] < p[$1 + 1] - p[$1 - 1] }) { snapshots.remove(at: i) } else { snapshots.removeFirst() }
+            func gap(_ i: Int) -> Int { p[i + 1] - p[i - 1] }
+            if p.count > 2, let i = (1..<p.count - 1).min(by: { gap($0) < gap($1) }) { snapshots.remove(at: i) } else { snapshots.removeFirst() }
         }
         let size = used.reduce(0) { $0 + $1.tables.length + 3 * Memory.row * ($1.tables.length / Memory.table) }
         let s = Snapshot(position: full.seen, state: try gpu.buffer(size, "snapshot")); copy(s, restore: false); snapshots.append(s)

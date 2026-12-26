@@ -28,7 +28,7 @@ public final class DoryServer: Sendable {
         public var log: (@Sendable (String) -> Void)?
         public init() {}
     }
-    public static let version = "0.1.0"
+    public static let version = "0.1.1"
     private let http: HTTPServer
     public init(_ backend: Backend, _ settings: Settings = Settings()) throws { let api = API(backend, settings); http = try HTTPServer(host: settings.host, port: settings.port) { try await api.handle($0, $1) } }
     /// Starts to listen, and returns the port.
@@ -116,7 +116,12 @@ struct API: Sendable {
         default: throw APIError(.notFound, "there is nothing at \(r.path)")
         }
     }
-    private func card(_ id: String) -> JSON { ["id": .string(id), "object": "model", "created": JSON(started), "owned_by": "nvidia", "max_model_len": JSON(backend.context), "context_length": JSON(backend.context)] }
+    /// What programs read from other servers to find out what a model can do, under the names that several of them use.
+    private func card(_ id: String) -> JSON {
+        let k = API.models.firstIndex(of: id) ?? 0, n = JSON(backend.context)
+        return ["id": .string(id), "object": "model", "created": JSON(started), "owned_by": "nvidia", "root": .string(Library.repository), "display_name": .string("Dory2.0-4B" + (k == 0 ? "" : k == 1 ? ", 1 loop" : ", \(k) loops")),
+                "max_model_len": n, "context_length": n, "context_window": n, "capabilities": ["text", "chat", "tools", "reasoning"]]
+    }
     /// Compares in the same time wherever the first difference is.
     private static func same(_ a: String, _ b: String) -> Bool { let x = Array(a.utf8), y = Array(b.utf8); return x.count == y.count && zip(x, y).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0 }
 

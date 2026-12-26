@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 (2026-12-26)
+
+- `/v1/models` says what the model can do (`capabilities`, `context_window`, `display_name`, `root`), so that programs need not ask.
+
 ## 0.1.0 (2026-12-26)
 
 First release.
