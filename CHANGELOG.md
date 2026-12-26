@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 (2026-12-26)
 
 - `dory serve --think-limit N` lets the model reason in answers with a limit below 2,048 tokens, too, as `dory --think-limit N` does. In 0.1.3 the server answered such requests at once in any case.
 
