@@ -85,6 +85,22 @@ Tokens per second on a MacBook Pro with M3 Max (40 GPU cores), 8-bit weights, me
 Other programs were using this Mac at the same time, so a quiet one should do a little better. The server uses about 3 GB of memory, more with a long conversation, and at most an eighth of the Mac's memory for earlier ones;
 the weights are mapped from the file and can be dropped by the system at any time. `--small` saves 1 to 3 GB. Loading takes about a second.
 
+### Compared with MLX
+
+The same Mac, prompts and settings, with 8-bit weights on both sides: dory2-metal 0.1.7 and [netprojects' MLX version](https://huggingface.co/netprojects/Nemotron-Labs-Dory2.0-4B-MLX-8bit) of the model (mlx-lm 0.32.2, MLX 0.33.0). Tokens per second, dory2-metal / MLX:
+
+| | 1 loop | 2 loops | 4 loops |
+|---|---|---|---|
+| Writing prose | **90** / 69 | **75** / 43 | **59** / 29 |
+| Writing code | **113** / 70 | **95** / 43 | **82** / 28 |
+| Changing a given text | **257** / 72 | **178** / 42 | **107** / 28 |
+| Reading | 894 / **1229** | 618 / **835** | 374 / **500** |
+
+dory2-metal writes faster. It [guesses ahead](#how-it-works), which the MLX version did not do here. MLX reads a prompt about a third faster, which counts when a long text gets a short answer.
+
+These are medians of three rounds on 27 December 2026, up to 400 tokens per answer, without reasoning, and with a pause before each run to let the Mac cool down. The table above is from an earlier measurement, so its numbers differ a little.
+Other programs were running here, too: the slowest round was up to 20 % below the fastest with dory2-metal, and up to 40 % with MLX. Only the speed was compared, not the answers.
+
 ## Accuracy
 
 Compared with the exact 16-bit model on 976 tokens of text and answers, eight tokens per call. "Loss" says how badly a version predicts the text, so
