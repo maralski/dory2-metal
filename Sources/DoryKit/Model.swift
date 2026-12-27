@@ -285,7 +285,7 @@ public final class Dory {
             if let gate { set(model.settings, 5, gate) }
             if let stream { set(stream.0, 6); set(model.factor, 7); set(model.settings, 8, stream.gain); set(model.settings, 9, stream.shift) }
             set(Shape(columns: UInt32(m.columns), rows: UInt32(rows), split: UInt32(m.rows), position: UInt32(seen)), bytes: 10)
-            if whole { e?.setThreadgroupMemoryLength(8192, index: 0); e?.setThreadgroupMemoryLength(128 * T, index: 1); groups(rows / 32, n / T, 4 * T) } else { groups(rows / (R * 8), n / T, 256) }
+            if whole { groups(rows / 32, n / T, 2 * T) } else { groups(rows / (R * 8), n / T, 256) }
         }
 
         /// One layer: x += gate * mixer(normalised x). The input stage has no settings.

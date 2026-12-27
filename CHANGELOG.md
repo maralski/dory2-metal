@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.9 (2026-12-27)
+
+- Prose is written faster, by about 5 to 12 %: where thousands of words could come next, only the likeliest 512 are sorted now. Code and plain explanations gain little or nothing, as few words fit there. The answers stay exactly the same.
+- Long prompts are read a little faster, by about 4 % with 8-bit weights and 7 % with 4-bit ones, as the GPU no longer copies the weights before it uses them.
+
 ## 0.1.8 (2026-12-27)
 
 - Long prompts are read faster: by about 35 to 40 % with 2 to 4 loops and by about 20 % with one, measured with 2,200 tokens. The model now reads 128 tokens per call, not 32, works out what follows only at the end of the prompt, and the GPU fetches the

@@ -92,6 +92,15 @@ private struct Rendered { let messages: [Message], tools: [Tool], think, briefly
 
 @Suite struct ChoiceTests {
     private func scores(_ likely: [Int: Double]) -> [Float] { var y = [Float](repeating: -40, count: Dory.words); for (id, p) in likely { y[id] = Float(log(p)) }; return y }
+    /// Flat scores leave thousands of words to choose from, of which only the best 512 count: the same ones, in the same order, as if all were sorted.
+    @Test(arguments: [0.5, 3, 8], [0, 0.25]) func picksAmongManyLikelyWords(spread: Float, step: Float) {
+        var random = SystemRandomNumberGenerator()
+        let y = (0..<Dory.words).map { _ in let x = -log(Float.random(in: 1e-6..<1, using: &random)) * spread; return step > 0 ? (x / step).rounded() * step : x }
+        let best = y.indices.sorted { y[$0] > y[$1] || y[$0] == y[$1] && $0 < $1 }, limit = y[best[0]] - 16, count = best.prefix(512).filter { y[$0] > limit }.count
+        #expect(Picker(.greedy).pick(y, at: 0).token == best[0])
+        var last = Sampling(topP: 1); let total = best.prefix(count).reduce(0) { $0 + exp(Double(y[$1] - y[best[0]])) }
+        for seed in 0..<20 { last.seed = UInt64(seed); let (token, chance) = Picker(last).pick(y, at: 1); #expect(best.prefix(count).contains(token)); #expect(abs(chance - exp(Double(y[token] - y[best[0]])) / total) < 1e-9) }
+    }
     @Test func picksTheBestScoreWithoutRandomness() { #expect(Picker(.greedy).pick(scores([7: 0.2, 131_071: 0.5, 90_000: 0.3]), at: 3).token == 131_071) }
     @Test func picksAsOftenAsTheScoresSay() {
         let y = scores([10: 0.6, 20: 0.3, 30: 0.06, 40: 0.04]), s = Picker(Sampling(seed: 5)); var n: [Int: Int] = [:]

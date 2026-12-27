@@ -41,8 +41,7 @@ struct Picker {
     private func choose(_ scores: UnsafePointer<Float>, _ position: Int) -> (token: Int, chance: Double) {
         let temperature = sampling.temperature, heat = temperature == 0 ? 1 : temperature, part = 512                        // Accelerate, so that it is quick in debug builds too
         let tops = (0..<Dory.words / part).map { i in var top: Float = 0; vDSP_maxv(scores + i * part, 1, &top, vDSP_Length(part)); return top }
-        let limit = tops.max()! - Float(16 * heat); var found: [(id: Int, score: Float)] = []    // everything below the limit holds less than a millionth each
-        for (i, top) in tops.enumerated() where top > limit { for id in i * part..<(i + 1) * part where scores[id] > limit { found.append((id, scores[id])) } }
+        let limit = tops.max()! - Float(16 * heat); var found = Picker.likeliest(scores, tops, above: limit)    // everything below the limit holds less than a millionth each
         found.sort { $0.score > $1.score || $0.score == $1.score && $0.id < $1.id }; if found.count > 512 { found.removeLast(found.count - 512) }
         if let guide, guide.active {
             let all = found; found = all.filter { guide.allows($0.id) }
@@ -62,6 +61,21 @@ struct Picker {
             if x > best { best = x; at = i }
         }
         return (found[at].id, p[at])
+    }
+    /// At least the best 512 tokens with a score above `limit`; `tops` has the best score of every 512. In prose thousands of tokens are above the limit, and
+    /// sorting them all took longer than everything else between two calls. The 512th best of the maxima of small parts is a score that at least 512 tokens
+    /// reach, so nothing below it matters.
+    private static func likeliest(_ scores: UnsafePointer<Float>, _ tops: [Float], above limit: Float) -> [(id: Int, score: Float)] {
+        let part = 64, open = tops.indices.filter { tops[$0] > limit }, n = open.count * 512 / part
+        return withUnsafeTemporaryAllocation(of: Float.self, capacity: 2 * n) { best in
+            for (o, i) in open.enumerated() { for j in 0..<512 / part { vDSP_maxv(scores + i * 512 + j * part, 1, &best[o * 512 / part + j], vDSP_Length(part)) } }
+            var low = limit, reach = 0
+            for i in 0..<n where best[i] > limit { best[n + reach] = best[i]; reach += 1 }
+            if reach > 512 { vDSP_vsort(best.baseAddress! + n, vDSP_Length(reach), -1); low = best[n + 511] }
+            var found: [(id: Int, score: Float)] = []; found.reserveCapacity(1024)
+            for i in 0..<n where best[i] >= low && best[i] > limit { let id = open[i * part / 512] * 512 + i * part % 512; for j in id..<id + part where scores[j] >= low && scores[j] > limit { found.append((j, scores[j])) } }
+            return found
+        }
     }
     /// Turns numbers into random-looking ones (splitmix64).
     private static func mix(_ x: UInt64) -> UInt64 {
