@@ -20,6 +20,21 @@ struct ModelTests {
         for n in [1, 3, 8] { try m.reset(loops: 2); var at = 0; while at < ids.count - 1 { let k = min(n, ids.count - 1 - at); _ = try m.read(Array(ids[at..<at + k])); m.keep(k); at += k }; last.append(Array(try m.read([ids[at]]))); m.keep(1) }
         for x in last.dropFirst() { #expect(x.indices.max { x[$0] < x[$1] } == last[0].indices.max { last[0][$0] < last[0][$1] }); #expect(zip(x, last[0]).map { abs($0 - $1) }.max()! < 0.75) }
     }
+    /// Long prompts are read 128 tokens at a time, which has programs of its own. Afterwards the text goes on in small calls, also with guesses in between.
+    @Test(arguments: [Weights.bits8, .bits4]) func readsTheSameInLongCalls(_ w: Weights) throws {
+        guard Library.installed(w) else { return }
+        let m = w == .bits8 ? ModelTests.model : try Dory(model: Library.folder(w).appendingPathComponent(ModelFile.name), loops: 2)
+        let text = (1...12).map { "On day \($0) the harbour master wrote down \($0 * 7 % 11) ships, \($0 * 5 % 13) storms and the height of the tide. " }.joined(), ids = Array(ModelTests.words.encode(text).prefix(281)); #expect(ids.count == 281)
+        for k in [1, 4] {
+            var last: [[Float]] = []
+            for long in [false, true] {
+                try m.reset(loops: k); _ = try m.read(Array(ids[..<8]), sure: 1); m.keep(5)                                   // three wrong guesses, and four right ones to go through again
+                if long { _ = try m.read(text: Array(ids[5...])) } else { while m.seen < 281 { let n = min(m.seen < 256 ? 32 : 8, 281 - m.seen), at = m.seen; _ = try m.read(Array(ids[at..<at + n])); m.keep(n) } }
+                #expect(m.seen == 281); last.append(Array(try m.read([ids[7]]))); m.keep(1)
+            }
+            #expect(last[0].indices.max { last[0][$0] < last[0][$1] } == last[1].indices.max { last[1][$0] < last[1][$1] }); #expect(zip(last[0], last[1]).map { abs($0 - $1) }.max()! < 0.5)
+        }
+    }
     @Test func loopsCountForOneAnswer() throws {
         let m = ModelTests.model, q = prompt("What is the capital of France?")
         for k in 1...4 { let a = try m.write(after: q, limit: 12, loops: k, sampling: greedy); #expect(a.loops == k); #expect(ModelTests.words.decode(a.tokens).contains("Paris")) }

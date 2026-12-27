@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.8 (2026-12-27)
+
+- Long prompts are read faster: by about 35 to 40 % with 2 to 4 loops and by about 20 % with one, measured with 2,200 tokens. The model now reads 128 tokens per call, not 32, works out what follows only at the end of the prompt, and the GPU fetches the
+  weights once for 64 tokens. Prompts below 128 tokens gain little. Accuracy, writing speed and the memory that is needed stay the same.
+
 ## 0.1.7 (2026-12-27)
 
 - Names given with `dory serve --alias` are now in the lists of models (`/v1/models` and `/api/tags`), too: some programs look for their model there before they ask anything, qsv for one. An alias that ends in `:latest` works as well.

@@ -11,7 +11,7 @@ import Metal
 ///
 /// Not thread-safe: use one instance from one thread or actor at a time.
 public final class Dory {
-    public static let words = 131_072, largestGuess = 8, promptStep = 32
+    public static let words = 131_072, largestGuess = 8, promptStep = 32, longStep = 128
     public private(set) var loadSeconds = 0.0
     public private(set) var loops: Int
     /// Number of tokens that are part of the text.
@@ -26,7 +26,7 @@ public final class Dory {
     private var full: Cursor, sketch: Cursor, context: Int
     private var text: [Int] = [], lastIDs: [Int] = [], snapshots: [Snapshot] = [], asked = 0, parked: [Held] = []             // the tokens read so far, and other texts; see `resume`
     private let quickDrafts: Bool
-    private let first, state, stream, input, z, mixed, neurons, flags, list, count, sum, change, adapter, factor: MTLBuffer
+    private let first, state, stream, input, z, mixed, neurons, flags, list, count, sum, change, adapter, factor, call: MTLBuffer
     let scores: MTLBuffer
 
     /// Where a reader of the text stands. Its tables hold the first `settled` tokens; the tokens from there to `seen` are gone through again.
@@ -49,9 +49,9 @@ public final class Dory {
             return Setting(gain: try p("gain", [n, 3072]), shift: try p("shift", [n, 3072]), gate: try p("gate", [n, 3072]), agate: try p("adapter_gate", [n, 256]), seam: i < k ? try p("seam", [5, 3072]) : 0)
         }
         settingAt = [[]] + (try (1...4).map { k in try (0...k).map { try setting(k, $0) } }); settings = try g.buffer(numbers, "settings")
-        func b(_ perToken: Int, _ n: String) throws -> MTLBuffer { try g.buffer(4 * perToken * Dory.promptStep, n) }
+        func b(_ perToken: Int, _ n: String) throws -> MTLBuffer { try g.buffer(4 * perToken * Dory.longStep, n) }
         first = try b(3072, "first"); state = try b(3072, "state"); stream = try b(3072, "stream"); input = try b(3072, "mixer input"); z = try b(3072, "z")
-        mixed = try b(3072, "mixed"); neurons = try b(12288, "neurons"); flags = try g.buffer(12288 * 4, "active or not"); list = try g.buffer(2 * 12288 * Dory.promptStep, "active neurons"); count = try b(1, "numbers of active neurons"); sum = try b(3072, "loop input"); change = try b(3072, "update"); adapter = try b(256, "adapter"); factor = try b(1, "factors")
+        mixed = try b(3072, "mixed"); neurons = try b(12288, "neurons"); flags = try g.buffer(12288 * Dory.longStep / 8, "active or not"); list = try g.buffer(2 * 12288 * Dory.longStep, "active neurons"); count = try b(1, "numbers of active neurons"); sum = try b(3072, "loop input"); change = try b(3072, "update"); adapter = try b(256, "adapter"); factor = try b(1, "factors"); call = try b(Memory.row / 4, "inputs of a long call")
         scores = try g.buffer(4 * Dory.words * Dory.largestGuess, "scores"); context = 1024
         full = Cursor(memory: try ([all[0]] + Array(repeating: all[1], count: loops) + [all[2]]).map { try Memory($0, context: 1024, g) })
         sketch = Cursor(memory: try all.map { try Memory($0, context: 0, g, tablesOnly: true) })
@@ -70,6 +70,7 @@ public final class Dory {
         var all: Set<GPU.Program> = []; let m = [full.memory[0], full.memory[1], full.memory[full.memory.count - 1]], t = m.map(\.tables)
         func add(_ T: Int, _ sure: Int, _ again: Int, _ rows: Range<Int>, draft: Bool = false) throws { try encode(nil, T: T, sure: sure, loops: 1, memory: m, from: t, into: t, seen: 0, again: again, rows: rows, draft: draft) { all.insert($0) } }
         for T in Array(1...Dory.largestGuess) + [Dory.promptStep] { try add(T, T, 0, 0..<1); for again in 0..<Dory.largestGuess { try add(T, 1, again, 0..<min(T, Dory.largestGuess)) } }
+        try add(Dory.longStep, Dory.longStep, 0, 0..<1)
         for again in 0..<Dory.largestGuess { try add(1, 1, again, 0..<1, draft: true) }
         return all
     }
@@ -81,11 +82,13 @@ public final class Dory {
         full.memory.forEach { $0.clear() }; full.seen = 0; full.settled = 0
     }
 
-    /// Reads 1 to 8 or 32 tokens. Returns the scores of what follows the last sure token or, with `all` (up to 8 tokens), of what follows each of them:
+    /// Reads 1 to 8, 32 or 128 tokens, of which 128 have to be sure. Returns the scores of what follows the last sure token or, with `all` (up to 8 tokens), of what follows each of them:
     /// one row of `words` numbers per token. They are valid until the next call.
-    public func read(_ ids: [Int], sure: Int? = nil, all: Bool = false) throws -> UnsafeBufferPointer<Float> {
-        let T = ids.count, sure = sure ?? T; precondition((1...Dory.largestGuess).contains(T) || T == Dory.promptStep); precondition((1...T).contains(sure) && (!all || T <= Dory.largestGuess))
-        try run(ids, sure: sure, loops: loops, memory: used, from: used.map(\.tables), into: used.map(\.tables), seen: full.seen, again: full.seen - full.settled, rows: all ? 0..<T : sure - 1..<sure)
+    public func read(_ ids: [Int], sure: Int? = nil, all: Bool = false) throws -> UnsafeBufferPointer<Float> { try read(ids, sure: sure ?? ids.count, all: all, score: true) }
+    /// Without `score`, nothing is worked out about what follows, and what is returned means nothing.
+    private func read(_ ids: [Int], sure: Int, all: Bool, score: Bool) throws -> UnsafeBufferPointer<Float> {
+        let T = ids.count; precondition((1...Dory.largestGuess).contains(T) || T == Dory.promptStep || (T == Dory.longStep && sure == T)); precondition((1...T).contains(sure) && (!all || T <= Dory.largestGuess))
+        try run(ids, sure: sure, loops: loops, memory: used, from: used.map(\.tables), into: used.map(\.tables), seen: full.seen, again: full.seen - full.settled, rows: !score ? 0..<0 : all ? 0..<T : sure - 1..<sure)
         full.last = (T, sure); lastIDs = ids; return row(0, all ? T : 1)
     }
     /// The first `n` tokens of the last call are now part of the text.
@@ -96,8 +99,8 @@ public final class Dory {
     public func read(text ids: [Int]) throws -> UnsafeBufferPointer<Float> {
         precondition(!ids.isEmpty); var at = 0, y = row(0, 1)
         while at < ids.count {
-            try Task.checkCancellation(); let left = ids.count - at, sure = left > 16 ? min(left, Dory.promptStep) : min(left, Dory.largestGuess), T = left > 16 ? Dory.promptStep : sure
-            y = try read(ids[at..<at + sure] + [Int](repeating: 0, count: T - sure), sure: sure); keep(sure); at += sure                  // a call of 32 may end in tokens that do not count
+            try Task.checkCancellation(); let left = ids.count - at, step = left >= Dory.longStep ? Dory.longStep : left > 16 ? Dory.promptStep : Dory.largestGuess, sure = min(left, step), T = left > 16 ? step : sure
+            y = try read(ids[at..<at + sure] + [Int](repeating: 0, count: T - sure), sure: sure, all: false, score: sure == left); keep(sure); at += sure                  // a call of 32 may end in tokens that do not count
         }
         return y
     }
@@ -250,6 +253,7 @@ public final class Dory {
             e?.dispatchThreads(MTLSize(width: 768, height: T, depth: 1), threadsPerThreadgroup: MTLSize(width: 256, height: 1, depth: 1))
         }
         for l in stages[2].indices { try p.layer(stages[2], l, state, settingAt[k][k], memory[k + 1], from[k + 1], into[k + 1]) }
+        if rows.isEmpty { return }                                                                // nobody asks what follows
         try p.start("norm", o); p.set(state, 2); p.set(input, 4); p.set(lastNorm, 8); e?.setThreadgroupMemoryLength(32, index: 0); p.groups(T, 1, 256)
         try p.matrix(head, x: input, y: scores, .scores, tokens: rows)
     }
@@ -271,17 +275,17 @@ public final class Dory {
 
         /// Multiplies a matrix, or two that share their input, by the tokens of the call (or some of them). `kind` says where the results go (see Kernels.swift).
         func matrix(_ m: GPUMatrix, and other: GPUMatrix? = nil, x: MTLBuffer, y: MTLBuffer, _ kind: GPU.Kind, more: Place? = nil, gate: Int? = nil, fresh: Bool = false, stream: (MTLBuffer, gain: Int, shift: Int)? = nil, tokens: Range<Int>? = nil) throws {
-            let n = tokens?.count ?? S, few = m.rows == 256, whole = n == 32 && !few, T = whole ? 1 : min(n, 8), R = few ? 1 : 4, rows = m.rows + (other?.rows ?? 0)      // few rows: spread them over more threads
-            try start(whole ? "matrix32" : "matrix", GPU.Options(T: T, S: S, R: R, gate: gate != nil, kind: kind, fresh: fresh, four: m.blocks != nil))
+            let n = tokens?.count ?? S, few = m.rows == 256, whole = n >= 32 && !few, T = whole ? min(n, 64) : min(n, 8), R = few ? 1 : 4, rows = m.rows + (other?.rows ?? 0)      // few rows: spread them over more threads
+            try start(whole ? "blocks" : "matrix", GPU.Options(T: T, S: S, R: whole ? 4 : R, gate: gate != nil, kind: kind, fresh: fresh, four: m.blocks != nil))
             set(m.weights, 0); set(m.scales, 1); set(x, 2, 8 * (tokens?.lowerBound ?? 0)); set(y, [.input, .adapter, .joined].contains(kind) ? 4 : 3)
             if let b = m.blocks { set(b, 15) }
             if let other { set(other.weights, 11); set(other.scales, 12); if let b = other.blocks { set(b, 16) } }
             if let more { set(more, kind == .attention ? 4 : 13) }
-            if kind == .neurons { set(model.flags, 14) }
+            if kind == .neurons { set(model.flags, 14) }; if kind == .delta, S > Dory.promptStep { set(model.call, 17) }
             if let gate { set(model.settings, 5, gate) }
             if let stream { set(stream.0, 6); set(model.factor, 7); set(model.settings, 8, stream.gain); set(model.settings, 9, stream.shift) }
             set(Shape(columns: UInt32(m.columns), rows: UInt32(rows), split: UInt32(m.rows), position: UInt32(seen)), bytes: 10)
-            if whole { e?.setThreadgroupMemoryLength(4096, index: 0); e?.setThreadgroupMemoryLength(4096, index: 1); groups(rows / 32, 1, 128) } else { groups(rows / (R * 8), n / T, 256) }
+            if whole { e?.setThreadgroupMemoryLength(8192, index: 0); e?.setThreadgroupMemoryLength(128 * T, index: 1); groups(rows / 32, n / T, 4 * T) } else { groups(rows / (R * 8), n / T, 256) }
         }
 
         /// One layer: x += gate * mixer(normalised x). The input stage has no settings.
@@ -289,7 +293,7 @@ public final class Dory {
             let l = stage[i], ins = draft ? l.coarse ?? l.ins : l.ins, m = model, h = m.input, row = 4 * 3072 * i, gate = s.map { $0.gate + row }, T = min(S, 8)
             if let s {
                 let d = l.adapterDown!, u = l.adapterUp!, gain = s.gain + row, shift = s.shift + row, agate = s.agate + 4 * 256 * i
-                if S == Dory.promptStep {
+                if S >= Dory.promptStep {
                     try start("norm", GPU.Options(S: S, kind: .input)); set(x, 2); set(h, 4); set(m.settings, 8, gain); set(m.settings, 9, shift); e?.setThreadgroupMemoryLength(32, index: 0); groups(S, 1, 256)
                     try matrix(d, x: h, y: m.adapter, .adapter, gate: agate); try matrix(u, x: m.adapter, y: h, .joined)
                 } else {
@@ -304,7 +308,7 @@ public final class Dory {
                 let ring = Place(memory.inputs!, Memory.row * Memory.ring * same)
                 try matrix(ins[0], and: ins[1], x: h, y: m.z, .delta, more: ring)
                 let M = [1, 2, 4, 8].first { $0 >= min(8, max(again + sure, S - sure)) }!
-                try start("delta", GPU.Options(S: S, M: M)); set(from, 0, Memory.table * same); set(into, 1, Memory.table * same); set(m.neurons, 3); set(ring, 13); set(l.taps!, 6); set(l.rate!, 7); set(l.bias!, 8)
+                try start("delta", GPU.Options(S: S, M: M)); set(from, 0, Memory.table * same); set(into, 1, Memory.table * same); set(m.neurons, 3); set(ring, 13); if S > Dory.promptStep { set(m.call, 17) }; set(l.taps!, 6); set(l.rate!, 7); set(l.bias!, 8)
                 set(Delta(position: UInt32(seen), again: UInt32(again), sure: UInt32(sure)), bytes: 10)
                 e?.setThreadgroupMemoryLength(8192, index: 0); e?.setThreadgroupMemoryLength(4096, index: 1); e?.setThreadgroupMemoryLength(4096, index: 2); e?.setThreadgroupMemoryLength(3072, index: 3); groups(96, 1, 128)
                 try start("finish", GPU.Options(S: S)); set(m.neurons, 3); set(m.z, 5); set(l.gain!, 9); set(m.mixed, 4); groups(8, S, 32)
@@ -317,7 +321,7 @@ public final class Dory {
                 try matrix(l.out, x: m.mixed, y: x, .stream, gate: gate)
             case .mlp:
                 try matrix(ins[0], x: h, y: m.neurons, .neurons)
-                let G = S == 2 || S == 32 ? 2 : 1                                                 // tokens that share a list of active neurons
+                let G = S == 2 || S >= 32 ? 2 : 1                                                 // tokens that share a list of active neurons
                 try start("gather", GPU.Options(T: G, S: S)); set(m.flags, 2); set(m.list, 3); set(m.count, 4); e?.setThreadgroupMemoryLength(48, index: 0); groups(S / G, 1, 384)
                 let n = min(try start("active", GPU.Options(T: G, S: S, gate: gate != nil)) / 32, 32); set(l.out.weights, 0); set(l.out.scales, 1); set(m.neurons, 2); set(x, 3); set(m.list, 4); set(m.count, 6); if let gate { set(m.settings, 5, gate) }
                 e?.setThreadgroupMemoryLength(16 * 32 * n * G, index: 0); groups(24, S / G, 32 * n)

@@ -13,7 +13,7 @@ let kernelSource = """
 using namespace metal;
 #define ALL _Pragma("clang loop unroll(full)") for
 
-constant uint T [[function_constant(0)]];          // tokens a SIMD group works on, 1 to 8
+constant uint T [[function_constant(0)]];          // tokens a SIMD group works on, 1 to 8; in `blocks`, tokens a threadgroup works on, 32 or 64
 constant uint S [[function_constant(1)]];          // tokens in the call
 constant uint R [[function_constant(2)]];          // rows of the matrix a SIMD group works on, 1 to 8
 constant bool GATE [[function_constant(3)]];       // multiply each result by its gate
@@ -31,10 +31,11 @@ constant bool FOUR [[function_constant(7)]];       // the weights have 4 bits, w
 constant bool PAIR = DELTA || ATTENTION, FOUR2 = PAIR && FOUR;      // two matrices in one go
 constant bool WHOLE = !INPUT && !ADAPTER && !JOINED, SHORT = !WHOLE || ATTENTION;
 constant uint ROW = 11648, RING = 48;              // numbers per token in the ring of a gated-delta layer, tokens in the ring
+constant bool LONG = S > 32, LONGDELTA = LONG && DELTA;    // a call with more tokens than the ring has room for: they get a buffer of their own, `call`, and only the last go to the ring, too
 
 struct Shape { uint columns, rows, split, position; };       // `split`: rows of the first matrix of a pair
 
-struct Out { device float* y; device half* h; device float* more; device const float* gate, * stream, * factor, * gain, * shift; };
+struct Out { device float* y; device half* h; device float* more; device const float* gate, * stream, * factor, * gain, * shift; device float* call; };
 
 static uint place(uint c, uint t) { return ((c >> 2) * S + t) * 4 + (c & 3); }
 
@@ -47,7 +48,8 @@ static void store(float a, uint row, uint t, Out o, constant Shape& s) {
     if (NEURONS) { a = max(a, 0.0f); o.y[row * S + t] = a * a; }
     if (SCORES) o.y[t * s.rows + row] = a;
     if (PAIR && row < 3072) o.y[t * 3072 + row] = a;
-    if (DELTA && row >= 3072) o.more[(s.position + t) % RING * ROW + row - 3072] = a;
+    if (LONGDELTA && row >= 3072) o.call[t * ROW + row - 3072] = a;
+    if (DELTA && row >= 3072 && (!LONG || t + 16 >= S)) o.more[(s.position + t) % RING * ROW + row - 3072] = a;
     if (ATTENTION && row >= 3072) o.h[(s.position + t) * 2048 + row - 3072] = half(a);
 }
 
@@ -83,7 +85,7 @@ kernel void matrix(device const char4* w1 [[buffer(0)]], device const float* sca
         ALL (uint r = 0; r < R; r++) c[r] = unpack_snorm4x8_to_half(as_type<uint>(p[r * n + i]));
         ALL (uint t = 0; t < T; t++) { const half4 a = x[i * S + t0 + t]; ALL (uint r = 0; r < R; r++) sum[r][t] += float(dot(c[r], a)); }
     }
-    const Out o = {y, h, more, gate, stream, factor, gain, shift};
+    const Out o = {y, h, more, gate, stream, factor, gain, shift, nullptr};
     ALL (uint r = 0; r < R; r++) {
         uint active = 0;
         ALL (uint t = 0; t < T; t++) {
@@ -94,45 +96,52 @@ kernel void matrix(device const char4* w1 [[buffer(0)]], device const float* sca
     }
 }
 
-// ---------------------------------------------------------------- the same for 32 tokens, in blocks of 32 rows x 32 tokens x 32 columns
-kernel void matrix32(device const char4* w1 [[buffer(0)]], device const float* scale1 [[buffer(1)]], device const char4* w2 [[buffer(11), function_constant(PAIR)]], device const float* scale2 [[buffer(12), function_constant(PAIR)]],
-                     device const half4* x [[buffer(2)]], device float* y [[buffer(3), function_constant(WHOLE)]], device half* h [[buffer(4), function_constant(SHORT)]], device float* more [[buffer(13), function_constant(DELTA)]], device uchar* flags [[buffer(14), function_constant(NEURONS)]], device const half* blocks1 [[buffer(15), function_constant(FOUR)]], device const half* blocks2 [[buffer(16), function_constant(FOUR2)]],
-                     device const float* gate [[buffer(5), function_constant(GATE)]], constant Shape& s [[buffer(10)]],
-                     threadgroup float4* W [[threadgroup(0)]], threadgroup float4* X [[threadgroup(1)]],
-                     uint group [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
-    const uint first = group * 32, n = s.columns / 4, rows = (sg & 1) * 16, tokens = (sg >> 1) * 16;
+// ---------------------------------------------------------------- the same for 32 or 64 of many tokens, in blocks of 32 rows x T tokens x 64 columns
+// Fetching the weights takes longer than using them, so as many tokens as fit share them. Threadgroup memory holds weights and inputs in 16 bits, which
+// is exact and quicker to load; only 4-bit weights, which are multiplied by their scale here, need 32. A lane holds two numbers of an 8 x 8 matrix:
+// (row, column) and (row, column + 1). Metal does not document which, but Apple's own MLX library relies on the same order.
+#define HELD(m) reinterpret_cast<thread float2&>((m).thread_elements())
+constant uint GROUPS = T > 32 ? 8 : 4, MINE = 32 / GROUPS;     // SIMD groups in a threadgroup, rows that each of them stores
+kernel void blocks(device const char4* w1 [[buffer(0)]], device const float* scale1 [[buffer(1)]], device const char4* w2 [[buffer(11), function_constant(PAIR)]], device const float* scale2 [[buffer(12), function_constant(PAIR)]],
+                   device const half4* x [[buffer(2)]], device float* y [[buffer(3), function_constant(WHOLE)]], device half* h [[buffer(4), function_constant(SHORT)]], device float* more [[buffer(13), function_constant(DELTA)]], device uchar* flags [[buffer(14), function_constant(NEURONS)]], device const half* blocks1 [[buffer(15), function_constant(FOUR)]], device const half* blocks2 [[buffer(16), function_constant(FOUR2)]],
+                   device const float* gate [[buffer(5), function_constant(GATE)]], device float* call [[buffer(17), function_constant(LONGDELTA)]], constant Shape& s [[buffer(10)]],
+                     threadgroup float4* W [[threadgroup(0)]], threadgroup half4* X [[threadgroup(1)]],
+                   uint2 group [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    const uint first = group.x * 32, t0 = group.y * T, n = s.columns / 4, rows = (sg & 1) * 16, tokens = (sg >> 1) * 16;
     const bool second = PAIR && first >= s.split; const uint local = second ? first - s.split : first;
     device const char4* p = (second ? w2 : w1) + ulong(local) * n;
     device const float* scale = (second ? scale2 : scale1) + local;
+    const uint row = (lane >> 1 & 3) + (lane >> 4) * 4, column = (lane & 1) * 2 + (lane >> 3 & 1) * 4;
     simdgroup_float8x8 sum[2][2] = {{simdgroup_float8x8(0), simdgroup_float8x8(0)}, {simdgroup_float8x8(0), simdgroup_float8x8(0)}};
-    for (uint c = 0; c < n; c += 8) {
+    for (uint c = 0; c < n; c += 16) {
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        for (uint e = lane; e < 64; e += 32) {                    // each of the 4 SIMD groups fetches 8 rows and 8 tokens
-            const uint a = sg * 8 + e / 8, b = e % 8;
-            X[a * 8 + b] = float4(x[(c + b) * 32 + a]);
+        for (uint e = sg * 32 + lane; e < 512; e += GROUPS * 32) {                               // 32 rows x 16 times 4 columns
+            const uint a = e / 16, b = e % 16;
             if (FOUR) {
                 const uint q = ((device const ushort*)(second ? w2 : w1))[(ulong(local) + a) * n + c + b];
-                W[a * 8 + b] = (float4((uint4(q, q >> 4, q >> 8, q >> 12) & 15) ^ 8) - 8) * float((second ? blocks2 : blocks1)[(local + a) * (n / 8) + (c + b) / 8]);
-            } else W[a * 8 + b] = float4(p[a * n + c + b]);
+                W[e] = (float4((uint4(q, q >> 4, q >> 8, q >> 12) & 15) ^ 8) - 8) * float((second ? blocks2 : blocks1)[(local + a) * (n / 8) + (c + b) / 8]);
+            } else ((threadgroup half4*)W)[e] = half4(p[a * n + c + b]);
         }
+        for (uint e = sg * 32 + lane; e < T * 16; e += GROUPS * 32) X[e] = x[(c + e % 16) * S + t0 + e / 16];
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        ALL (uint k = 0; k < 4; k++) {
+        ALL (uint k = 0; k < 8; k++) {
             simdgroup_float8x8 a[2], b[2];
             ALL (uint i = 0; i < 2; i++) {
-                simdgroup_load(a[i], (threadgroup const float*)W + (rows + 8 * i) * 32 + 8 * k, 32);
-                simdgroup_load(b[i], (threadgroup const float*)X + (tokens + 8 * i) * 32 + 8 * k, 32, ulong2(0), true);
+                const uint at = (rows + 8 * i + row) * 64 + 8 * k + column;
+                HELD(a[i]) = FOUR ? float2(((threadgroup const float*)W)[at], ((threadgroup const float*)W)[at + 1]) : float2(((threadgroup const half*)W)[at], ((threadgroup const half*)W)[at + 1]);
+                threadgroup const half* z = (threadgroup const half*)X + (tokens + 8 * i + column) * 64 + 8 * k + row; HELD(b[i]) = float2(z[0], z[64]);
             }
             ALL (uint i = 0; i < 2; i++) ALL (uint j = 0; j < 2; j++) simdgroup_multiply_accumulate(sum[i][j], a[i], b[j], sum[i][j]);
         }
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    ALL (uint i = 0; i < 2; i++) ALL (uint j = 0; j < 2; j++) simdgroup_store(sum[i][j], (threadgroup float*)W + (rows + 8 * i) * 32 + tokens + 8 * j, 32);
+    ALL (uint i = 0; i < 2; i++) ALL (uint j = 0; j < 2; j++) simdgroup_store(sum[i][j], (threadgroup float*)W + (rows + 8 * i) * T + tokens + 8 * j, T);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    const Out o = {y, h, more, gate, nullptr, nullptr, nullptr, nullptr};
-    ALL (uint i = 0; i < 8; i++) {
-        const uint r = sg * 8 + i; const float a = ((threadgroup const float*)W)[r * 32 + lane];
-        store(a * scale[r], first + r, lane, o, s);
-        if (NEURONS) { const uint active = uint(simd_vote::vote_t(simd_ballot(a > 0))); if (lane < 4) flags[lane * 12288 + first + r] = uchar(active >> lane * 8); }
+    const Out o = {y, h, more, gate, nullptr, nullptr, nullptr, nullptr, call};
+    ALL (uint i = 0; i < MINE; i++) ALL (uint u = 0; u < T; u += 32) {
+        const uint r = sg * MINE + i; const float a = ((threadgroup const float*)W)[r * T + u + lane];
+        store(a * scale[r], first + r, t0 + u + lane, o, s);
+        if (NEURONS) { const uint active = uint(simd_vote::vote_t(simd_ballot(a > 0))); if (lane < 4) flags[((t0 + u) / 8 + lane) * 12288 + first + r] = uchar(active >> lane * 8); }
     }
 }
 
@@ -164,7 +173,7 @@ kernel void enter(device const uint4* w [[buffer(0)]], device const float* scale
     }
 }
 
-// h = x / rms(x) * gain, for the input stage and the end of the model, and with + shift (INPUT) for the other layers in calls of 32 tokens, where
+// h = x / rms(x) * gain, for the input stage and the end of the model, and with + shift (INPUT) for the other layers in calls of 32 tokens or more, where
 // the adapter's matrices are cheaper on their own. One threadgroup of 8 SIMD groups per token.
 kernel void norm(device const float4* x [[buffer(2)]], device half4* y [[buffer(4)]], device const float4* gain [[buffer(8)]], device const float4* shift [[buffer(9), function_constant(INPUT)]], threadgroup float* part [[threadgroup(0)]],
                  uint t [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint i [[thread_index_in_threadgroup]]) {
@@ -206,6 +215,10 @@ kernel void loop_exit(device const float4* state [[buffer(0)]], device const flo
 // the corrections of the tokens before it, so the table is read and written once per round, as products of 8 x 8 matrices.
 constant uint K = 9216, B = 11264, A = 11552, BLOCKS = (M + 1) / 2;
 struct Delta { uint position, again, sure; };
+// The inputs of token i of the call; those of the tokens before it (i < 0) are in the ring.
+static device const float* row_of(device const float* ring, device const float* call, uint position, int i) {
+    return LONG && i >= 0 ? call + uint(i) * ROW : ring + (position + RING + i) % RING * ROW;
+}
 
 static float softplus(float x) {         // log(1 + e^x), exact for very negative x too
     const float u = exp(-fabs(x)), t = u / (2 + u), q = t * t;
@@ -215,20 +228,20 @@ template <typename F> static F silu(F x) { return x / (1 + exp(-x)); }
 
 // One threadgroup per value head; each of its 4 SIMD groups has 8 columns, and lanes 8p to 8p + 7 have the rows of tokens 2p and 2p + 1.
 kernel void delta(device const float* before [[buffer(0)]], device float* table [[buffer(1)]], device float* y [[buffer(3)]], device const float* inputs [[buffer(13)]],
-                  device const float* taps [[buffer(6)]], device const float* rate [[buffer(7)]], device const float* bias [[buffer(8)]], constant Delta& d [[buffer(10)]],
+                  device const float* taps [[buffer(6)]], device const float* rate [[buffer(7)]], device const float* bias [[buffer(8)]], device const float* call [[buffer(17), function_constant(LONG)]], constant Delta& d [[buffer(10)]],
                   threadgroup float* keys [[threadgroup(0)]], threadgroup float* rows [[threadgroup(1)]], threadgroup float* gram [[threadgroup(2)]], threadgroup float* values [[threadgroup(3)]],
                   uint h [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     const uint head = h / 12, known = d.again + d.sure, total = d.again + S, column = sg * 8 + lane % 8, part = lane / 8;
     for (uint start = 0, count; start < total; start += count) {
         count = total - start <= M ? total - start : min(M, known - start);
         const uint right = start < known ? min(count, known - start) : 0;                       // tokens of this round that are known to be right
-        const uint base = d.position + RING + start - d.again;
+        const int base = int(start) - int(d.again);                                              // the first one's place in the call
         // each SIMD group makes one of the vectors k0 k1 k2 q of every token, and every fourth row of the values
         ALL (uint m = 0; m < M; m++) {
             float2 k = 0; float v = 0; const uint o = K + sg * 512 + head * 64 + lane, u = sg * 3072 + h * 32 + lane;
             if (m < count) {
                 ALL (uint j = 0; j < 4; j++) {                                                  // each channel looks at the last 4 tokens
-                    device const float* c = taps + j * 11264; device const float* in = inputs + (base + m - 3 + j) % RING * ROW;
+                    device const float* c = taps + j * 11264; device const float* in = row_of(inputs, call, d.position, base + int(m + j) - 3);
                     k += float2(c[o] * in[o], c[o + 32] * in[o + 32]); if (sg < 3) v += c[u] * in[u];
                 }
                 k = silu(k); k *= rsqrt(simd_sum(dot(k, k)) + 1e-6f) * (sg == 3 ? 0.125f : 1.0f);
@@ -260,7 +273,7 @@ kernel void delta(device const float* before [[buffer(0)]], device float* table 
         threadgroup const float4* g = (threadgroup const float4*)gram + part * 64; float fade[8], all = 1; float3 wrong[2] = {0, 0};
         ALL (uint m = 0; m < M; m++) {
             fade[m] = 1; if (m >= count) continue;
-            device const float* in = inputs + (base + m) % RING * ROW; const uint i = m % 2 * 4;
+            device const float* in = row_of(inputs, call, d.position, base + int(m)); const uint i = m % 2 * 4;
             const float3 b = 1 / (1 + exp(-float3(in[B + h], in[B + 96 + h], in[B + 192 + h])));
             const float f = exp(rate[h] * softplus(in[A + h] + bias[h])); fade[m] = f; if (m < right) all *= f;
             float3 e = 0;
@@ -323,9 +336,7 @@ kernel void attention(device const float4* q [[buffer(0)]], device const half4* 
 }
 
 // The same for 3 or more tokens, 8 at a time, as products of 8 x 8 matrices: that takes a fraction of the arithmetic. One threadgroup per
-// query head and 8 tokens; each of its 8 SIMD groups goes through 8 tokens of the text at a time. A lane holds two numbers of a matrix:
-// (row, column) and (row, column + 1). Metal does not document which, but Apple's own MLX library relies on the same order.
-#define HELD(m) reinterpret_cast<thread float2&>((m).thread_elements())
+// query head and 8 tokens; each of its 8 SIMD groups goes through 8 tokens of the text at a time. See HELD above.
 static float2 largest(float2 x, uint lane) { x = max(x, simd_shuffle(x, lane ^ 2)); x = max(x, simd_shuffle(x, lane ^ 4)); return max(x, simd_shuffle(x, lane ^ 16)); }      // over the rows of a column
 static float2 added(float2 x, uint lane) { x += simd_shuffle(x, lane ^ 2); x += simd_shuffle(x, lane ^ 4); return x + simd_shuffle(x, lane ^ 16); }
 kernel void attention8(device const float* q [[buffer(0)]], device const half* cache [[buffer(1)]], device half* y [[buffer(4)]], constant uint& seen [[buffer(10)]],

@@ -77,29 +77,29 @@ Tokens per second on a MacBook Pro with M3 Max (40 GPU cores), 8-bit weights, me
 
 | | 1 loop | 2 loops | 3 loops | 4 loops |
 |---|---|---|---|---|
-| Writing prose | 89 | 65 | 63 | 53 |
-| Writing code | 118 | 90 | 85 | 78 |
-| Changing a given text | 256 | 171 | 130 | 101 |
-| Reading | 831 | 547 | 407 | 299 |
+| Writing prose | 98 | 79 | 70 | 61 |
+| Writing code | 128 | 101 | 96 | 93 |
+| Changing a given text | 295 | 206 | 158 | 133 |
+| Reading | 1439 | 962 | 726 | 592 |
 
 Other programs were using this Mac at the same time, so a quiet one should do a little better. The server uses about 3 GB of memory, more with a long conversation, and at most an eighth of the Mac's memory for earlier ones;
 the weights are mapped from the file and can be dropped by the system at any time. `--small` saves 1 to 3 GB. Loading takes about a second.
 
 ### Compared with MLX
 
-The same Mac, prompts and settings, with 8-bit weights on both sides: dory2-metal 0.1.7 and [netprojects' MLX version](https://huggingface.co/netprojects/Nemotron-Labs-Dory2.0-4B-MLX-8bit) of the model (mlx-lm 0.32.2, MLX 0.33.0). Tokens per second, dory2-metal / MLX:
+The same Mac, prompts and settings, with 8-bit weights on both sides: dory2-metal 0.1.8 and [netprojects' MLX version](https://huggingface.co/netprojects/Nemotron-Labs-Dory2.0-4B-MLX-8bit) of the model (mlx-lm 0.32.2, MLX 0.33.0). Tokens per second, dory2-metal / MLX:
 
 | | 1 loop | 2 loops | 4 loops |
 |---|---|---|---|
-| Writing prose | **90** / 69 | **75** / 43 | **59** / 29 |
-| Writing code | **113** / 70 | **95** / 43 | **82** / 28 |
-| Changing a given text | **257** / 72 | **178** / 42 | **107** / 28 |
-| Reading | 894 / **1229** | 618 / **835** | 374 / **500** |
+| Writing prose | **98** / 75 | **79** / 52 | **61** / 32 |
+| Writing code | **128** / 75 | **101** / 53 | **93** / 32 |
+| Changing a given text | **295** / 75 | **206** / 53 | **133** / 32 |
+| Reading | 1439 / 1312 | 962 / 968 | 592 / 583 |
 
-dory2-metal writes faster. It [guesses ahead](#how-it-works), which the MLX version did not do here. MLX reads a prompt about a third faster, which counts when a long text gets a short answer.
+dory2-metal writes faster. It [guesses ahead](#how-it-works), which the MLX version did not do here. Both read a prompt about equally fast.
 
-These are medians of three rounds on 27 December 2026, up to 400 tokens per answer, without reasoning, and with a pause before each run to let the Mac cool down. The table above is from an earlier measurement, so its numbers differ a little.
-Other programs were running here, too: the slowest round was up to 20 % below the fastest with dory2-metal, and up to 40 % with MLX. Only the speed was compared, not the answers.
+These and the numbers above are medians of five rounds on 27 December 2026, in which the two programs took turns, with up to 400 tokens per answer, without reasoning, and with a pause before each run to let the Mac cool down.
+Other programs were running, too, and slowed both down by up to half in the first round. Only the speed was compared, not the answers.
 
 ## Accuracy
 
@@ -158,7 +158,7 @@ already read. `DoryServer` is a product too, to offer the APIs from your app. Th
 ## How it works
 
 - **One file, used where it is.** `dory pull` turns the checkpoint into one file with 8 bits per weight. It is mapped into memory, and the GPU reads the weights from there.
-- **Several tokens per call.** The weights are read once for all tokens of a call, so eight take about two to three times as long as one, not eight times.
+- **Several tokens per call.** The weights are read once for all tokens of a call, so eight take about two to three times as long as one, not eight times. Long prompts are read 128 tokens at a time.
 - **Guessing ahead.** With 2 to 4 loops, the same weights run with one loop to write a few words ahead, and the full model checks them in one call. Text that
   repeats, such as code being edited, is looked up instead. The full model still picks every word itself.
 - **Silent neurons are skipped.** In the loop, only about one neuron in seven is active. The matrix behind them is stored by neuron, and only the active rows are read.
