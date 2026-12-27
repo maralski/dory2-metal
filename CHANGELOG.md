@@ -2,8 +2,8 @@
 
 ## 0.1.9 (2026-12-27)
 
-- Prose is written faster, by about 5 to 12 %: where thousands of words could come next, only the likeliest 512 are sorted now. Code and plain explanations gain little or nothing, as few words fit there. The answers stay exactly the same.
-- Long prompts are read a little faster, by about 4 % with 8-bit weights and 7 % with 4-bit ones, as the GPU no longer copies the weights before it uses them.
+- Prose is written faster, by about 4 to 12 % depending on the text: where thousands of words could come next, only the likeliest 512 are sorted now. Code and plain explanations gain little or nothing, as few words fit there. The answers stay exactly the same.
+- Long prompts are read a little faster, by about 5 to 7 %, as the GPU no longer copies the weights before it uses them.
 
 ## 0.1.8 (2026-12-27)
 

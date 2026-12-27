@@ -77,29 +77,30 @@ Tokens per second on a MacBook Pro with M3 Max (40 GPU cores), 8-bit weights, me
 
 | | 1 loop | 2 loops | 3 loops | 4 loops |
 |---|---|---|---|---|
-| Writing prose | 98 | 79 | 70 | 61 |
-| Writing code | 128 | 101 | 96 | 93 |
-| Changing a given text | 295 | 206 | 158 | 133 |
-| Reading | 1439 | 962 | 726 | 592 |
+| Writing prose | 107 | 87 | 78 | 66 |
+| Writing code | 129 | 103 | 98 | 92 |
+| Changing a given text | 290 | 202 | 157 | 125 |
+| Reading | 1509 | 1032 | 780 | 630 |
 
 Other programs were using this Mac at the same time, so a quiet one should do a little better. The server uses about 3 GB of memory, more with a long conversation, and at most an eighth of the Mac's memory for earlier ones;
 the weights are mapped from the file and can be dropped by the system at any time. `--small` saves 1 to 3 GB. Loading takes about a second.
 
 ### Compared with MLX
 
-The same Mac, prompts and settings, with 8-bit weights on both sides: dory2-metal 0.1.8 and [netprojects' MLX version](https://huggingface.co/netprojects/Nemotron-Labs-Dory2.0-4B-MLX-8bit) of the model (mlx-lm 0.32.2, MLX 0.33.0). Tokens per second, dory2-metal / MLX:
+The same Mac, prompts and settings, with 8-bit weights on both sides: dory2-metal 0.1.9 and [netprojects' MLX version](https://huggingface.co/netprojects/Nemotron-Labs-Dory2.0-4B-MLX-8bit) of the model (mlx-lm 0.32.2, MLX 0.33.0). Tokens per second, dory2-metal / MLX:
 
 | | 1 loop | 2 loops | 4 loops |
 |---|---|---|---|
-| Writing prose | **98** / 75 | **79** / 52 | **61** / 32 |
-| Writing code | **128** / 75 | **101** / 53 | **93** / 32 |
-| Changing a given text | **295** / 75 | **206** / 53 | **133** / 32 |
-| Reading | 1439 / 1312 | 962 / 968 | 592 / 583 |
+| Writing prose | **107** / 76 | **87** / 53 | **66** / 33 |
+| Writing code | **129** / 76 | **103** / 53 | **92** / 32 |
+| Changing a given text | **290** / 76 | **202** / 52 | **125** / 31 |
+| Reading | **1509** / 1367 | **1032** / 880 | **630** / 521 |
 
-dory2-metal writes faster. It [guesses ahead](#how-it-works), which the MLX version did not do here. Both read a prompt about equally fast.
+dory2-metal writes faster. It [guesses ahead](#how-it-works), which the MLX version did not do here. It also read the prompt faster, but part of that lead may come from the other programs on this Mac:
+in a calmer comparison earlier that day, MLX read about a tenth faster with 2 and 4 loops (968 and 583) than in this one.
 
-These and the numbers above are medians of five rounds on 27 December 2026, in which the two programs took turns, with up to 400 tokens per answer, without reasoning, and with a pause before each run to let the Mac cool down.
-Other programs were running, too, and slowed both down by up to half in the first round. Only the speed was compared, not the answers.
+These and the numbers above are medians of eight rounds on 27 December 2026, in which the two programs took turns, with up to 400 tokens per answer, without reasoning, and with a pause before each run to let the Mac cool down.
+Other programs used about a quarter to a third of the processor most of the time, and more in the first two rounds; no run was left out. Only the speed was compared, not the answers.
 
 ## Accuracy
 
