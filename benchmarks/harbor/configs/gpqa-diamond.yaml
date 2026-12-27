@@ -1,0 +1,14 @@
+# GPQA Diamond, 198 questions with four choices
+datasets:
+  - name: gpqa-diamond/gpqa-diamond
+    ref: sha256:87d299c2cd19daac11ff3e8f3dfb61f614cad21a8f93f22e188f4b11282dfcf1
+agents:
+  - import_path: direct_agent:DirectAgent
+    model_name: dory2-4b-k4
+    n_concurrent: 1             # the server answers one request at a time
+    kwargs:
+      max_tokens: 10240         # reasoning included; the server keeps 1,024 of them for the answer
+      temperature: 1.0          # the model card's recommendation, as is top_p
+      top_p: 0.95
+      seed: 0
+n_concurrent_trials: 3          # containers are built and answers checked while the model works on the next task

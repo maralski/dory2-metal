@@ -1,0 +1,14 @@
+# AIME again, for a server started with `dory serve --think-limit 32768`
+datasets:
+  - name: aime/aime
+    ref: sha256:534167df6e50234cdc0aa9c40a7dc6a60f27aeffc18ac981577f5e3272da3589
+agents:
+  - import_path: direct_agent:DirectAgent
+    model_name: dory2-4b-k4
+    n_concurrent: 1             # the server answers one request at a time
+    kwargs:
+      max_tokens: 34816         # reasoning included; the server keeps 1,024 of them for the answer
+      temperature: 1.0          # the model card's recommendation, as is top_p
+      top_p: 0.95
+      seed: 0
+n_concurrent_trials: 3          # containers are built and answers checked while the model works on the next task

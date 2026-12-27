@@ -1,0 +1,14 @@
+# HumanEvalFix, 164 Python functions with a bug
+datasets:
+  - name: bigcode/humanevalfix
+    ref: sha256:f3188245370b2ea142c6442591299c955202cfdf822371b4c6e9e5baf7dafe32
+agents:
+  - import_path: direct_agent:DirectAgent
+    model_name: dory2-4b-k4
+    n_concurrent: 1             # the server answers one request at a time
+    kwargs:
+      max_tokens: 10240         # reasoning included; the server keeps 1,024 of them for the answer
+      temperature: 1.0          # the model card's recommendation, as is top_p
+      top_p: 0.95
+      seed: 0
+n_concurrent_trials: 3          # containers are built and answers checked while the model works on the next task
