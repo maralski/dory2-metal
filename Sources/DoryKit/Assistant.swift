@@ -1,6 +1,7 @@
 // Copyright 2026 Peter Marelas
 // SPDX-License-Identifier: Apache-2.0
 import Foundation
+import os
 
 /// The model together with its tokenizer, for use in an app. It works on a thread of its own, so the app stays responsive. Questions wait for each other.
 ///
@@ -14,6 +15,10 @@ public actor Assistant {
     public nonisolated let loadSeconds: Double
     /// The most tokens that a question and its answer may have together. Every token needs memory: 61 KB with 4 loops, 24 KB with one.
     public nonisolated let context: Int
+    /// Counts the requests, so that reading ahead can stop for a new one.
+    private let requests = OSAllocatedUnfairLock(initialState: 0)
+    /// Programs often ask several things in a row, so the model reads ahead only after so many seconds without a request.
+    static let pause = 1.0
     /// The model can read 262,144 tokens.
     public static let largestContext = 262_144
 
@@ -48,6 +53,10 @@ public actor Assistant {
         public var sampling = Sampling()
         /// The answer ends before any of these texts.
         public var stop: [String] = []
+        /// Whether another question will probably follow. Then the model gets ready for it when nobody has asked anything for a second, and answers it sooner. A new
+        /// question changes how the conversation since the last one is written down: the reasoning goes. So what came after it has to be read again, for example
+        /// what tools returned. A request that comes in between does not have to wait for that.
+        public var goesOn = false
         /// For comparison: false turns off guessing ahead.
         public var guess = true
         /// Reasoning that has to break off half-way does more harm than good. With a smaller limit than this, `think = false` gives better answers, unless they should be short.
@@ -66,11 +75,18 @@ public actor Assistant {
 
     /// Answers piece by piece. The last piece says why the answer ended and what it took. Stop reading, or cancel the task that reads, to stop the model.
     public nonisolated func respond(to request: Request) -> AsyncThrowingStream<Output, Error> {
-        AsyncThrowingStream { out in
-            let work = Task { do { try await write(request, try prepare(request), out); out.finish() } catch is CancellationError { out.finish() } catch { out.finish(throwing: error) } }
+        let number = requests.withLock { $0 += 1; return $0 }
+        return AsyncThrowingStream { out in
+            let work = Task {
+                do { try await write(request, try prepare(request), out); out.finish() } catch is CancellationError { out.finish() } catch { out.finish(throwing: error) }
+                getReady(after: number)
+            }
             out.onTermination = { _ in work.cancel() }
         }
     }
+    /// Reads ahead for the next questions, from a second after the request with this number until there is another one.
+    private nonisolated func getReady(after number: Int) { Task { [weak self] in try? await Task.sleep(nanoseconds: UInt64(1e9 * Assistant.pause)); await self?.readAhead(after: number) } }
+    private func readAhead(after number: Int) { try? model.readAhead { requests.withLock { $0 } == number } }
     /// The answer to a question, or to the last message of a conversation, without the reasoning.
     public nonisolated func answer(_ conversation: [Message], think: Bool = true, loops: Int? = nil) -> AsyncThrowingStream<String, Error> {
         var r = Request(conversation); r.think = think; r.loops = loops; let all = respond(to: r)
@@ -98,6 +114,12 @@ public actor Assistant {
         return zip(prompt, tokens(of: next)).prefix { $0 == $1 }.count
     }
 
+    /// What the prompt starts with that comes after the answer `said`, up to the mark of the new question, the last token.
+    nonisolated func next(_ r: Request, after said: String) -> [Int] {
+        guard case .conversation(let talk) = r.input else { return [] }; var next = r; next.input = .conversation(talk + [Message(.assistant, said), Message(.user, "")])
+        let all = tokens(of: next), starts = all.indices.filter { all[$0] == Dory.messageStart }; return Array(all[...starts[starts.count - 2]])
+    }
+
     private struct Prepared { let prompt: [Int], lasting: Int?, guide: Guide? }
     /// Finds what is wrong with a request before it waits for its turn.
     private nonisolated func prepare(_ r: Request) throws -> Prepared {
@@ -107,13 +129,14 @@ public actor Assistant {
     }
     private func write(_ r: Request, _ ready: Prepared, _ out: AsyncThrowingStream<Output, Error>.Continuation) throws {
         try Task.checkCancellation(); let prompt = ready.prompt, guide = ready.guide, room = context - prompt.count, limit = max(1, min(r.limit ?? room, room)), chat = r.isChat, thinking = r.reasons
-        var parser = OutputParser(tokenizer, thinking: thinking, tools: chat ? r.tools : [], call: chat ? r.call : .free), plain = tokenizer.stream(), stops = StopFinder(r.stop), found: String?, called = false
+        var parser = OutputParser(tokenizer, thinking: thinking, tools: chat ? r.tools : [], call: chat ? r.call : .free), plain = tokenizer.stream(), stops = StopFinder(r.stop), found: String?, called = false, said = ""
+        func say(_ s: String) { if !s.isEmpty { out.yield(.text(s)); said += s } }
         func send(_ pieces: [OutputParser.Piece]) {
             for p in pieces where found == nil {
                 switch p {
                 case .reasoning(let s): out.yield(.reasoning(s))
-                case .call(let c): let s = stops.rest(); if !s.isEmpty { out.yield(.text(s)) }; out.yield(.call(c)); called = true
-                case .text(let t): let (s, stop) = stops.add(t); if !s.isEmpty { out.yield(.text(s)) }; found = stop
+                case .call(let c): say(stops.rest()); out.yield(.call(c)); called = true
+                case .text(let t): let (s, stop) = stops.add(t); say(s); found = stop
                 }
             }
         }
@@ -125,8 +148,10 @@ public actor Assistant {
         }
         try Task.checkCancellation()
         if chat { send(parser.end()) } else { let s = plain.rest(); if !s.isEmpty { send([.text(s)]) } }
-        if found == nil { let s = stops.rest(); if !s.isEmpty { out.yield(.text(s)) } }
+        if found == nil { say(stops.rest()) }
         out.yield(.done(found.map { .stop($0) } ?? (called ? .calls : ended ? .end : .limit), a))
+        // After a call come its results, and after an answer that was cut off perhaps the same prompt again
+        if r.goesOn, chat, !called, ended || found != nil { out.finish(); let next = next(r, after: said); if next.count < context { model.expect(next) } }
     }
 }
 

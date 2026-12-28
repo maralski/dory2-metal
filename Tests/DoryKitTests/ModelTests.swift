@@ -119,6 +119,77 @@ struct ModelTests {
         #expect(b.answer.reused == shared(dory.tokens(of: first), dory.tokens(of: next))); #expect(b.answer.reused > 200)
     }
 
+    // MARK: reading ahead for the next question
+
+    /// What an agent sends after two calls. `why`: with the reasoning before them. No two topics share a text.
+    func agent(_ topic: String, _ lines: Int = 14, why: Bool = false, briefly: Bool = true) -> Assistant.Request {
+        let long = String(repeating: "The \(topic) office keeps its tables on the wall. ", count: lines)
+        func call(_ city: String) -> [Message] { [Message(.assistant, "", reasoning: why ? "I should look at \(city)." : nil, calls: [ToolCall(name: "get_weather", arguments: ["city": .string(city)])]), Message(.tool, "Snow in \(city). " + long)] }
+        var r = brief([Message(.system, "You know all about the \(topic)."), Message(.user, long + "Is it colder in Oslo or in Rome?")] + call("Oslo") + call("Rome")); r.briefly = briefly; return r
+    }
+    /// Asks the engine directly, with one loop, and returns the prompt, too.
+    func direct(_ r: Assistant.Request, reuse: Bool = true) async throws -> (prompt: [Int], answer: Answer) {
+        let dory = try await ModelTests.dory.get(), p = dory.tokens(of: r); return (p, try ModelTests.model.write(after: p, lasting: dory.lasting(r, p), limit: 12, loops: 1, sampling: greedy, guide: nil, reuse: reuse))
+    }
+    func after(_ r: Assistant.Request, _ said: String, _ q: String = "Why?") -> Assistant.Request { guard case .conversation(let talk) = r.input else { return r }; var n = r; n.input = .conversation(talk + [Message(.assistant, said), Message(.user, q)]); return n }
+    /// How many conversations the engine keeps besides the current one
+    var kept: Int { (Mirror(reflecting: ModelTests.model).children.first { $0.label == "parked" }!.value as! [Any]).count }
+
+    /// With short reasoning, and with normal reasoning that the program sends back, everything after the last question takes another form when there is a new one.
+    @Test(arguments: [true, false]) func readsAheadWhatTheNextQuestionChanges(_ briefly: Bool) async throws {
+        let dory = try await ModelTests.dory.get(), m = ModelTests.model, said = "In Oslo, and by a lot.", talk = agent(briefly ? "ferry" : "tram", why: !briefly, briefly: briefly), then = after(talk, said)
+        try m.reset(); let a = try await direct(talk), ahead = dory.next(talk, after: said), p = dory.tokens(of: then), known = shared(a.prompt, p)
+        #expect(shared(ahead, p) == ahead.count); #expect(p.count - ahead.count < 24); #expect(ahead.count - known > 300)
+        m.expect(ahead); try m.readAhead { true }; let others = kept, b = try await direct(then); #expect(b.answer.reused == ahead.count - 1); #expect(kept == others)
+        #expect(try await direct(after(talk, said, "When?")).answer.reused == ahead.count - 1)                                               // another question in its place
+        #expect(try await direct(then, reuse: false).answer.tokens == b.answer.tokens)
+        // Without it, as much has to be read as before
+        try m.reset(); _ = try await direct(talk); let c = try await direct(then); #expect(c.answer.reused <= known); #expect(c.answer.tokens == b.answer.tokens)
+    }
+    @Test func readingAheadStopsForARequestAndGoesOnLater() async throws {
+        let dory = try await ModelTests.dory.get(), m = ModelTests.model, said = "In Oslo, and by a lot.", talk = agent("canal"), then = after(talk, said), ahead = dory.next(talk, after: said)
+        for (calls, later) in [(2, false), (4, false), (4, true)] {                                              // stopped before the first step, or after two of them
+            try m.reset(); let known = shared(try await direct(talk).prompt, ahead), others = kept; var asked = 0; m.expect(ahead); try m.readAhead { asked += 1; return asked < calls }; #expect(asked == calls)
+            if later { try m.readAhead { true } }
+            let b = try await direct(then); #expect(later ? b.answer.reused == ahead.count - 1 : calls == 2 ? b.answer.reused == known : b.answer.reused > known + 100 && b.answer.reused < ahead.count - 100); #expect(kept == others)
+            try m.readAhead { true }; #expect(try await direct(then).answer.reused == dory.lasting(then, b.prompt))                          // the question has come, so nothing is left to do
+            if calls == 4 { #expect(try await direct(then, reuse: false).answer.tokens == b.answer.tokens) }
+        }
+    }
+    /// Many programs ask for a title or for tags after an answer. That must not end the reading for the conversation itself, also when it had begun and little of the text is
+    /// there. The answer is short here. There is one conversation too many, so the shortest has to go, which is the third.
+    @Test func readsAheadAfterAnotherConversation() async throws {
+        let dory = try await ModelTests.dory.get(), m = ModelTests.model, talk = agent("glacier"), then = after(talk, "Oslo."), ahead = dory.next(talk, after: "Oslo."), others = [("title", 14), ("tag", 14), ("summary", 8), ("news", 14)].map { agent("\($0) of the glacier", $1) }
+        try m.reset(); for o in others.dropLast() { _ = try await direct(o) }; _ = try await direct(talk); m.expect(ahead); var asked = 0; try m.readAhead { asked += 1; return asked < 3 }; _ = try await direct(others[3]); try m.readAhead { true }
+        #expect(dory.tokens(of: others[2]).count < ahead.count - 50); #expect(try await direct(then).answer.reused == ahead.count - 1); #expect(kept == 3)
+        for i in [0, 1, 3] { let p = dory.tokens(of: others[i]); #expect(try await direct(others[i]).answer.reused == p.count - 1) }
+    }
+    @Test func readsNothingAheadThatNobodyNeeds() async throws {
+        let dory = try await ModelTests.dory.get(), m = ModelTests.model, talk = agent("valley"), then = after(talk, "In Oslo, and by a lot."), small = brief([Message(.user, "Name one colour of the valley.")])
+        // The next question is there before anything was read. As the model gave another answer than the one here, the question gets a place of its own. The old one stays, too:
+        // there is room for more places than the tests before can have filled.
+        let places = m.mostParked; m.mostParked = 9; defer { m.mostParked = places }; try m.reset(); _ = try await direct(talk); m.expect(dory.next(talk, after: "In Oslo, and by a lot.")); let a = try await direct(then), again = dory.lasting(then, a.prompt); #expect(try await direct(then).answer.reused == again); var asked = 0; try m.readAhead { asked += 1; return true }; #expect(asked == 2); #expect(try await direct(then).answer.reused == again)
+        // So little that nobody would notice
+        _ = try await direct(small); asked = 0; m.expect(dory.next(small, after: "Green.")); try m.readAhead { asked += 1; return true }; #expect(asked == 1)
+    }
+    @Test func readingAheadPushesNobodyOut() async throws {
+        let dory = try await ModelTests.dory.get(), m = ModelTests.model, room = m.parkedBytes, talk = agent("meadow"), other = agent("river"); defer { m.parkedBytes = room }
+        try m.reset(); _ = try await direct(talk); m.expect(dory.next(talk, after: "In Oslo, and by a lot.")); let p = try await direct(other).prompt
+        m.parkedBytes = 1; try m.readAhead { true }; #expect(try await direct(other).answer.reused == p.count - 1)                       // no room to set it aside
+    }
+    /// The whole way, with the answer that the model really gives. `goesOn` decides, and an answer that was cut off may be asked for again.
+    @Test(arguments: ["goes on", "stopped", "ends", "cut off"]) func getsReadyWhenNobodyAsks(_ how: String) async throws {
+        let dory = try await ModelTests.dory.get(); var talk = agent("orchard that \(how)"); talk.think = how == "goes on"; talk.loops = 1; talk.limit = how == "cut off" ? 3 : 600; talk.goesOn = how != "ends"; if how == "stopped" { talk.stop = [" "] }
+        let a = try await all(talk); talk.limit = 8; #expect(a.finish == (how == "cut off" ? .limit : how == "stopped" ? .stop(" ") : .end)); try await Task.sleep(nanoseconds: UInt64(1.3e9 * Assistant.pause)); await dory.settled()
+        let then = after(talk, a.text), ahead = dory.next(talk, after: a.text), b = try await all(then); #expect(["goes on", "stopped"].contains(how) ? b.answer.reused == ahead.count - 1 : b.answer.reused == dory.lasting(talk, dory.tokens(of: talk)))
+    }
+    @Test func aRequestInterruptsReadingAhead() async throws {
+        let dory = try await ModelTests.dory.get(); var talk = agent("quarry", 60); talk.think = false; talk.loops = 1; talk.limit = 600; talk.goesOn = true; let a = try await all(talk); talk.limit = 8; #expect(a.finish == .end)
+        var again = talk; again.goesOn = true; again.limit = 600; try await Task.sleep(nanoseconds: UInt64(0.3e9 * Assistant.pause)); #expect(try await all(again).answer.reused == dory.tokens(of: talk).count - 1)          // within the second
+        try await Task.sleep(nanoseconds: UInt64(1.05e9 * Assistant.pause)); var title = ask("Name one colour of the quarry."); title.limit = 8; _ = try await all(title)
+        let b = try await all(after(talk, a.text)); #expect(b.answer.reused >= dory.lasting(talk, dory.tokens(of: talk))!); #expect(b.answer.reused < dory.next(talk, after: a.text).count - 1)
+    }
+
     func all(_ r: Assistant.Request) async throws -> (reasoning: String, text: String, calls: [ToolCall], finish: Assistant.Finish, answer: Answer) {
         var x = (reasoning: "", text: "", calls: [ToolCall](), finish: Assistant.Finish.end, answer: Answer())
         for try await p in try await ModelTests.dory.get().respond(to: r) { switch p { case .reasoning(let s): x.reasoning += s; case .text(let s): x.text += s; case .call(let c): x.calls.append(c); case .done(let f, let a): x.finish = f; x.answer = a } }; return x
@@ -172,4 +243,7 @@ struct ModelTests {
         var n = 0; for try await p in dory.respond(to: long) { if case .text = p { n += 1; if n > 5 { break } } }
         let x = try await all(ask("What is the capital of France?")); #expect(x.text.contains("Paris")); #expect(Date().timeIntervalSince(start) < 60)
     }
+}
+extension Assistant { /// Returns when the model is free.
+    func settled() {}
 }

@@ -24,7 +24,7 @@ public final class Dory {
     private let settings: MTLBuffer, settingAt: [[Setting]]                       // [loops][run]: the model's fixed inputs for each loop count
     private struct Setting { var gain = 0, shift = 0, gate = 0, agate = 0, seam = 0 }
     private var full: Cursor, sketch: Cursor, context: Int
-    private var text: [Int] = [], lastIDs: [Int] = [], snapshots: [Snapshot] = [], asked = 0, stays = 0, parked: [Held] = []             // the tokens read so far, and other texts; see `resume`
+    private var text: [Int] = [], lastIDs: [Int] = [], snapshots: [Snapshot] = [], asked = 0, stays = 0, next: [Int] = [], parked: [Held] = []             // the tokens read so far, and other texts; see `resume`
     private let quickDrafts: Bool
     private let first, state, stream, input, z, mixed, neurons, flags, list, count, sum, change, adapter, factor, call: MTLBuffer
     let scores: MTLBuffer
@@ -77,7 +77,7 @@ public final class Dory {
 
     /// Starts a new text, if wanted with another number of loops.
     public func reset(loops k: Int? = nil) throws {
-        if let k { precondition((1...4).contains(k)); loops = k; try prepareDrafts() }; text = []; snapshots = []
+        if let k { precondition((1...4).contains(k)); loops = k; try prepareDrafts() }; text = []; snapshots = []; next = []
         while full.memory.count < loops + 2 { full.memory.insert(try Memory(stages[1], context: context, gpu), at: full.memory.count - 1) }
         full.memory.forEach { $0.clear() }; full.seen = 0; full.settled = 0
     }
@@ -96,10 +96,12 @@ public final class Dory {
 
     /// Reads the next part of the text, however long, in the largest steps that pay off. Returns the scores of what follows. If the task that calls it
     /// is cancelled, it stops with a `CancellationError`.
-    public func read(text ids: [Int]) throws -> UnsafeBufferPointer<Float> {
+    public func read(text ids: [Int]) throws -> UnsafeBufferPointer<Float> { try read(text: ids) { true } }
+    /// Stops in the same way as soon as `goOn` says no. What has been read by then counts.
+    private func read(text ids: [Int], while goOn: () -> Bool) throws -> UnsafeBufferPointer<Float> {
         precondition(!ids.isEmpty); var at = 0, y = row(0, 1)
         while at < ids.count {
-            try Task.checkCancellation(); let left = ids.count - at, step = left >= Dory.longStep ? Dory.longStep : left > 16 ? Dory.promptStep : Dory.largestGuess, sure = min(left, step), T = left > 16 ? step : sure
+            try Task.checkCancellation(); guard goOn() else { throw CancellationError() }; let left = ids.count - at, step = left >= Dory.longStep ? Dory.longStep : left > 16 ? Dory.promptStep : Dory.largestGuess, sure = min(left, step), T = left > 16 ? step : sure
             y = try read(ids[at..<at + sure] + [Int](repeating: 0, count: T - sure), sure: sure, all: false, score: sure == left); keep(sure); at += sure                  // a call of 32 may end in tokens that do not count
         }
         return y
@@ -115,10 +117,10 @@ public final class Dory {
     /// Earlier texts that are kept besides the current one, and the memory they may take together: 1.2 GB for 16,000 tokens with 4 loops, 0.5 GB with one.
     /// Programs often switch between conversations, or ask for a title with one loop in the middle of a long one with four. With 0, only the current text is kept.
     public var mostParked = 3, parkedBytes = Int(ProcessInfo.processInfo.physicalMemory / 8)
-    /// A text with all that is needed to go on with it. `asked` is the length of its last prompt, `stays` how much of that the next question leaves as it is, and
-    /// `left` the time when another text took its place.
+    /// A text with all that is needed to go on with it. `asked` is the length of its last prompt, `stays` how much of that the next question leaves as it is, `next`
+    /// what the next prompt starts with if that is still to be read, and `left` the time when another text took its place.
     private struct Held {
-        var full: Cursor, context: Int, text: [Int], snapshots: [Snapshot], loops: Int, asked: Int, stays: Int, left = Date()
+        var full: Cursor, context: Int, text: [Int], snapshots: [Snapshot], loops: Int, asked: Int, stays: Int, next: [Int], left = Date()
         var bytes: Int { full.memory.reduce(0) { $0 + $1.tables.length + ($1.inputs?.length ?? 0) + $1.caches.reduce(0) { $0 + $1.length } } + snapshots.reduce(0) { $0 + $1.state.length } }
         /// How many of the tokens `ids` need not be read again if they go on from here.
         func reach(_ ids: [Int], _ k: Int) -> Int {
@@ -127,8 +129,8 @@ public final class Dory {
         }
     }
     private var here: Held {
-        get { Held(full: full, context: context, text: text, snapshots: snapshots, loops: loops, asked: asked, stays: stays) }
-        set { full = newValue.full; context = newValue.context; text = newValue.text; snapshots = newValue.snapshots; loops = newValue.loops; asked = newValue.asked; stays = newValue.stays }
+        get { Held(full: full, context: context, text: text, snapshots: snapshots, loops: loops, asked: asked, stays: stays, next: next) }
+        set { full = newValue.full; context = newValue.context; text = newValue.text; snapshots = newValue.snapshots; loops = newValue.loops; asked = newValue.asked; stays = newValue.stays; next = newValue.next }
     }
     /// Leaves the current text for `next`, and keeps it if there is room.
     private func move(to next: Held) {
@@ -137,11 +139,11 @@ public final class Dory {
         guard old.bytes <= parkedBytes else { return }; old.left = Date()
         parked.append(old); while parked.count > mostParked || parked.reduce(0, { $0 + $1.bytes }) > parkedBytes { parked.remove(at: leastMissed()) }
     }
-    /// The parked text that is quickest to read again. What another text starts with, too, does not count, and a text counts half after ten idle minutes, a
-    /// third after twenty and so on.
+    /// The parked text that is quickest to read again, in the form that its next prompt needs. What another text starts with, too, does not count, and a text counts
+    /// half after ten idle minutes, a third after twenty and so on.
     private func leastMissed() -> Int {
         let all = [here] + parked, now = Date()
-        func loss(_ i: Int) -> Double { let t = all[i], known = all.indices.map { $0 == i ? 0 : all[$0].reach(t.text + [0], t.loops) }.max()!; return Double(t.text.count - known) / (1 + now.timeIntervalSince(t.left) / 600) }
+        func loss(_ i: Int) -> Double { let t = all[i], ids = t.next.isEmpty ? t.text : t.next, known = all.indices.map { $0 == i ? 0 : all[$0].reach(ids + [0], t.loops) }.max()!; return Double(ids.count - known) / (1 + now.timeIntervalSince(t.left) / 600) }
         let losses = parked.indices.map { loss($0 + 1) }; return losses.indices.min { losses[$0] < losses[$1] }!
     }
     /// Whether the text `ids`, which shares `n` tokens with the current one, has its last answer behind them. Then a program has replaced notes that it adds
@@ -159,21 +161,47 @@ public final class Dory {
             for (from, to) in zip(used, m) { for (a, b) in zip(from.caches, to.caches) { e.copy(from: a, sourceOffset: 0, to: b, destinationOffset: 0, size: n * Memory.keep) } }
             e.endEncoding(); c.commit(); c.waitUntilCompleted(); if let error = c.error { throw DoryError.gpu("copying a text failed: \(error.localizedDescription)") }
         }
-        return Held(full: Cursor(memory: m), context: size, text: Array(text.prefix(n)), snapshots: snapshots.filter { $0.position <= n }, loops: k, asked: 0, stays: 0)
+        return Held(full: Cursor(memory: m), context: size, text: Array(text.prefix(n)), snapshots: snapshots.filter { $0.position <= n }, loops: k, asked: 0, stays: 0, next: [])
     }
 
     /// Starts a text like `reset`, but keeps what the new text has in common with an earlier one. Returns the number of tokens that need not be read again.
     /// At least one token is left to read. The next question of the conversation will leave the first `stays` tokens as they are.
     func resume(_ ids: [Int], stays: Int, loops k: Int) throws -> Int {
-        defer { asked = ids.count; self.stays = stays }; var n = here.reach(ids, k)
+        defer { asked = ids.count; self.stays = stays; next = [] }; var n = here.reach(ids, k)
         if let (i, m) = parked.enumerated().map({ ($0, $1.reach(ids, k)) }).max(by: { $0.1 < $1.1 }), m > n { let p = parked.remove(at: i); move(to: p); n = m }
         guard n > 0 else {
             if text.count < 64 || mostParked == 0 { try reset(loops: k) } else { move(to: try newPlace(loops: k)); try prepareDrafts() }
             return 0
         }
         if n < asked - 256, mostParked > 0, !hasAnswer(ids, after: n) { move(to: try newPlace(loops: k, tokens: n)) }         // another conversation that starts the same: the old one may go on, too
+        try goBack(to: n); return n
+    }
+    /// Forgets all but the first `n` tokens of the text. There has to be a state to go on from, see `reach`.
+    private func goBack(to n: Int) throws {
+        if n == 0 { return try reset(loops: loops) }
         if full.settled <= n, full.seen > 0 { full.seen = n } else { copy(snapshots.last { $0.position == n }!, restore: true); full.seen = n; full.settled = n }
-        text.removeLast(text.count - n); snapshots.removeAll { $0.position > n }; try prepareDrafts(); return n
+        text.removeLast(text.count - n); snapshots.removeAll { $0.position > n }; try prepareDrafts()
+    }
+    /// Whether so much of `ids` is not known from any of the `texts` that one notices how long it takes to read.
+    private func takesLong(_ ids: [Int], _ k: Int, _ texts: [Held]) -> Bool { ids.count - texts.map { $0.reach(ids, k) }.max()! > Dory.longStep }
+    /// After an answer: `ids` is what the next prompt of the conversation starts with, up to the mark of a message that is not there yet. `readAhead` reads it if that
+    /// takes long.
+    func expect(_ ids: [Int]) { if takesLong(ids, loops, [here]) { next = ids } }
+    /// Reads what the next prompts start with, that of the last conversation first, as long as `idle` says that nobody waits. What has been read by then counts, and
+    /// the next call goes on from there.
+    func readAhead(while idle: () -> Bool) throws {
+        while idle() {
+            if next.isEmpty {
+                guard let i = parked.lastIndex(where: { !$0.next.isEmpty }) else { return }
+                // Not if the question came and got a place of its own, or if no room would be left for the current text
+                guard takesLong(parked[i].next, parked[i].loops, [here] + parked), parked.reduce(here.bytes - parked[i].bytes, { $0 + $1.bytes }) <= parkedBytes else { parked[i].next = []; continue }
+                move(to: parked.remove(at: i))
+            }
+            let ids = next, starts = ids.indices.filter { ids[$0] == Dory.messageStart }; try goBack(to: here.reach(ids, loops)); next = []; asked = seen; stays = ids.count - 1; var new = 0
+            do { for m in starts.dropFirst().prefix(1) + starts.suffix(3) where m > seen { _ = try read(text: Array(ids[seen..<m]), while: idle); try remember(new: new); new += 1 } }           // the places that `write` remembers
+            catch is CancellationError { next = ids; return }
+            asked = starts[starts.count - 2]                          // where the last answer starts; see `hasAnswer`
+        }
     }
     /// Remembers the state after the tokens read so far, so that a later text can go on from here. The last `new` snapshots belong to the same prompt and stay.
     func remember(new: Int = 0) throws {

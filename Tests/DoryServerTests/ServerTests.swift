@@ -132,6 +132,10 @@ final class Echo: Backend, @unchecked Sendable {
         let status = try await with(s) { try await get($0, path, method: "POST", ["Content-Type": "application/json"], body: body.compact).status }
         #expect(status == 200); #expect(echo.last.think); #expect(echo.last.mostReasoning == 500)
     }
+    /// The model gets ready for the next question of every conversation.
+    @Test(arguments: ["/v1/chat/completions", "/v1/responses", "/v1/messages", "/api/chat"]) func conversationsMayGoOn(_ path: String) async throws {
+        for stream in [false, true] { #expect(try await post(path, ["messages": user("hi"), "input": "hi", "max_tokens": 50, "stream": .bool(stream)]).status == 200); #expect(echo.last.goesOn) }
+    }
     /// `dory serve --brief` counts for programs that leave open how much to reason, and changes nothing where the model does not reason.
     @Test(arguments: ["/v1/chat/completions", "/v1/responses", "/v1/messages", "/api/chat"]) func reasonsBrieflyUnlessAskedForMore(_ path: String) async throws {
         let claude = path == "/v1/messages", ollama = path == "/api/chat", responses = path == "/v1/responses", on: [JSON.Member] = claude ? [.init("thinking", ["type": "adaptive"])] : []

@@ -225,7 +225,7 @@ struct API: Sendable {
         func makeAsyncIterator() -> Pieces { self }
     }
     static let events = "text/event-stream; charset=utf-8", idle = ": waiting\n\n"
-    func start(_ r: Assistant.Request) async throws -> Pieces { var i = backend.respond(to: r).makeAsyncIterator(); let f = try await i.next(); if f == nil { try Task.checkCancellation() }; return Pieces(f, i) }
+    func start(_ r: Assistant.Request) async throws -> Pieces { var r = r; r.goesOn = true; var i = backend.respond(to: r).makeAsyncIterator(); let f = try await i.next(); if f == nil { try Task.checkCancellation() }; return Pieces(f, i) }
 
     /// Everything a model writes for a request, for answers that are sent as a whole. Blank lines are the signs of life here: JSON may start with them.
     struct Whole { var reasoning = "", text = "", calls: [ToolCall] = [], finish = Assistant.Finish.end, answer = Answer() }

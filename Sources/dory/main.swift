@@ -87,8 +87,8 @@ func load() async throws -> Assistant {
     guard Library.isModel(folder) else { fail(text("--model") != nil ? "there is no model in \(folder.path)" : "the \(weights.rawValue) model is not here yet. Get it with `dory pull\(weights == .bits8 ? "" : " --weights \(weights.rawValue)")`") }
     return try await Assistant(folder: folder, loops: loops, context: context, small: has("--small"))
 }
-func request(_ talk: [Message]) -> Assistant.Request {
-    var r = Assistant.Request(talk); r.think = !has("--no-think"); r.briefly = has("--brief"); r.limit = whole("--max-tokens", 1...Int.max); r.mostReasoning = thinkLimit; r.guess = !has("--no-guess")
+func request(_ talk: [Message], goesOn: Bool = false) -> Assistant.Request {
+    var r = Assistant.Request(talk); r.goesOn = goesOn; r.think = !has("--no-think"); r.briefly = has("--brief"); r.limit = whole("--max-tokens", 1...Int.max); r.mostReasoning = thinkLimit; r.guess = !has("--no-guess")
     if let limit = r.limit, limit < Assistant.Request.roomToThink, !r.briefly, text("--think-limit") == nil { r.think = false }          // reasoning would use up most of so little room
     r.sampling.temperature = number("--temperature", 0...10) ?? r.sampling.temperature; r.sampling.topP = number("--top-p", 0...1) ?? r.sampling.topP; r.sampling.seed = whole("--seed", 0...Int.max).map(UInt64.init) ?? UInt64.random(in: 0...0xFFFF_FFFF)
     if let s = text("--schema") {
@@ -169,7 +169,7 @@ func chat() async throws {
     while true {
         say("\n> ", end: ""); guard let line = readLine() else { say(""); return }; let q = line.trimmingCharacters(in: .whitespaces)
         switch q { case "": continue; case "/exit", "/quit", "/bye": return; case "/new", "/clear": talk = start; say("(a new conversation)"); continue; default: break }
-        let r = request(talk + [Message(.user, q)])
+        let r = request(talk + [Message(.user, q)], goesOn: true)
         do { let m = try await stop.run { try await show(dory, r) }; if Task.isCancelled { return }; if m.text.isEmpty { say("\u{1B}[0m(stopped)") } else { talk += [Message(.user, q), m] } }
         catch is CancellationError { say("\u{1B}[0m(stopped)") } catch let e as DoryError { say("dory: \(e.localizedDescription)") }
     }

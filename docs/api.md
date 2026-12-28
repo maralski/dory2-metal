@@ -20,8 +20,11 @@ The model writes out its reasoning first, and the APIs return it apart from the 
 In Chat Completions, `reasoning: {"enabled": false}`, `thinking: {"type": "disabled"}`, `enable_thinking: false` and `chat_template_kwargs.enable_thinking: false` turn it off, too.
 
 `dory serve --brief` keeps the reasoning short wherever a request does not say how much the model should reason. An effort of `medium` or above still gets the normal way, and nothing changes where the model does not reason.
-After tool calls, short reasoning has a price: NVIDIA's format asks for it in the last question only, so when a new question comes, the server reads all tool calls and results since the previous one again. With normal reasoning that only happens if
-the program sends the reasoning back.
+
+A new question changes how the turn before it is written down. NVIDIA's format drops the reasoning, and asks for short reasoning in the last question only. So the model has to read the last answer again, and often all tool calls and results since the
+previous question, too: with short reasoning always, with normal reasoning if the program sends it back. The server does that in advance, as soon as it has had nothing to do for a second, so that the new question need not wait for it. A request that
+comes earlier interrupts the reading, and the server goes on with it afterwards. What came after the last question is then known in its new form only: a program that sends the same prompt with tool results again, for another answer, has to wait
+until they are read once more.
 
 Reasoning counts towards `max_tokens`, so half of that, at most 1,024 tokens, is always kept for the answer. Where a request allows less than 2,048 and does not mention reasoning, the model answers at once, also with `--brief`: reasoning that has to break off
 half-way does more harm than good, and a program that asks for a title in 12 tokens gets one. With less than 64 it answers at once in any case.

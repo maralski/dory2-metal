@@ -6,6 +6,9 @@
   reasoning with an effort of `medium` or above. In the Swift package it is `DoryServer.Settings.briefly`.
 - With short reasoning, the next question of a conversation no longer makes the model read the one before again. NVIDIA's format asks for short reasoning right after the last question and nowhere else, so the model's state is now also remembered
   where that question ends. After a question with 3,400 tokens, the first word of the next answer came after 0.5 to 0.7 s instead of 10 to 17 s with 4 loops. This goes for `dory --brief`, `dory serve --brief` and an effort of `low`.
+- `dory serve` and `dory chat` get ready for the next question while nobody asks anything. A new question changes how the turn before it is written down, so the last answer has to be read again, and after tool calls often everything that the tools
+  returned. That now starts a second after the answer, not when the question comes, and a request that comes earlier interrupts it. After tool calls with 4,600 tokens of results, the first word of the next answer came after 1 s instead of 19 s with
+  4 loops, as there was enough time in between. The price: a program that sends the same prompt with tool results again, for another answer, has to wait until they are read once more. In the Swift package it is `Assistant.Request.goesOn`, off by default.
 
 ## 0.1.9 (2026-12-27)
 
