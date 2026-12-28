@@ -33,7 +33,8 @@ More benchmarks are being run and will be added here. The interval covers only t
 | Tokens written per task (median), with reasoning | 2,826 |
 | Time for all tasks | 2.6 hours |
 
-- **Reasoning that goes in circles is a bad sign.** In 17 tasks it reached the limit of 8,192 tokens, and only 7 of these were repaired, against 137 of the other 147.
+- **Reasoning that does not come to an end is a bad sign.** In 17 tasks it reached the limit of 8,192 tokens, and only 7 of these were repaired, against 137 of the other 147. The model does not repeat itself word for word there; it keeps
+  doubting: "Wait", "Hmm", "Actually" and the like come 49 times in such an answer (median), against 8 times in the others, which are also shorter.
 - **In 8 of the 20 failures there was no code block to save.** Six of these answers were JSON or an invented tool call, and two ran out of tokens. The code in some of the six may be right. The task's instruction, which is
   written for agents and mentions a "finish" tool, may have led the model to such answers.
 - **The tests are added to every answer.** Harbor's check only runs the returned file, so a file without tests would always pass, and the model often leaves them out. The agent therefore adds the task's own tests at the end.
