@@ -1,0 +1,37 @@
+=========================================
+Running HumanEvalFix Tests
+=========================================
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python3.12
+cachedir: .pytest_cache
+rootdir: /tests
+collecting ... collected 1 item
+
+../tests/test_outputs.py::test_humanevalfix_solution FAILED              [100%]
+
+=================================== FAILURES ===================================
+__________________________ test_humanevalfix_solution __________________________
+/tests/test_outputs.py:18: in test_humanevalfix_solution
+    assert result.returncode == 0, f"Tests failed with return code {result.returncode}\nStdout: {result.stdout}\nStderr: {result.stderr}"
+E   AssertionError: Tests failed with return code 1
+E     Stdout: 
+E     Stderr: Traceback (most recent call last):
+E       File "/workspace/Python__162.py", line 16, in <module>
+E         check(string_to_md5)
+E       File "/workspace/Python__162.py", line 8, in check
+E         assert string_to_md5('Hello world') == '3e25960a79dbc69b674cd4ec67a72c62'
+E                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       File "/workspace/Python__162.py", line 3, in string_to_md5
+E         return hashlib.md5(text).hexdigest() if text else None
+E                ^^^^^^^^^^^^^^^^^
+E     TypeError: Strings must be encoded before hashing
+E     
+E   assert 1 == 0
+E    +  where 1 = CompletedProcess(args=['/usr/local/bin/python3.12', '/workspace/Python__162.py'], returncode=1, stdout='', stderr='Traceback (most recent call last):\n  File "/workspace/Python__162.py", line 16, in <module>\n    check(string_to_md5)\n  File "/workspace/Python__162.py", line 8, in check\n    assert string_to_md5(\'Hello world\') == \'3e25960a79dbc69b674cd4ec67a72c62\'\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File "/workspace/Python__162.py", line 3, in string_to_md5\n    return hashlib.md5(text).hexdigest() if text else None\n           ^^^^^^^^^^^^^^^^^\nTypeError: Strings must be encoded before hashing\n').returncode
+=========================== short test summary info ============================
+FAILED ../tests/test_outputs.py::test_humanevalfix_solution - AssertionError:...
+============================== 1 failed in 0.02s ===============================
+=========================================
+Test execution completed with exit code: 1
+=========================================
+[TESTS FAILED]

@@ -1,0 +1,148 @@
+{
+    "schema_version": 1,
+    "id": "c91137ee-73ea-403f-b591-bdde1df15759",
+    "task_name": "bigcode/python-4",
+    "trial_name": "python-4__KvkFcaT",
+    "trial_uri": "benchmarks/harbor/jobs/humanevalfix/python-4__KvkFcaT",
+    "task_id": {
+        "org": "bigcode",
+        "name": "python-4",
+        "ref": "sha256:937bd34c8dd33d5fda2ae88fc1a7a06710d149a1fc6ffb2592f6aca1abd91813"
+    },
+    "source": "bigcode/humanevalfix",
+    "task_checksum": "bf5d1065c94c910c5a98cb9e72ab5dd52d8356e35d16ba7ea7195729cdb6f026",
+    "config": {
+        "schema_version": 1,
+        "task": {
+            "path": null,
+            "git_url": null,
+            "git_commit_id": null,
+            "name": "bigcode/python-4",
+            "ref": "sha256:937bd34c8dd33d5fda2ae88fc1a7a06710d149a1fc6ffb2592f6aca1abd91813",
+            "overwrite": false,
+            "download_dir": null,
+            "source": "bigcode/humanevalfix"
+        },
+        "trial_name": "python-4__KvkFcaT",
+        "trials_dir": "jobs/humanevalfix",
+        "install_only": false,
+        "atif_versions": null,
+        "atif_allow_major_conversion": false,
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": null,
+            "import_path": "direct_agent:DirectAgent",
+            "model_name": "dory2-4b-k4",
+            "base_url": null,
+            "model_api_key_name": null,
+            "model_api_format": null,
+            "skip_model_parsing": false,
+            "n_concurrent": 1,
+            "concurrency_group": null,
+            "skills": [],
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "resume_trajectory": false,
+            "load_trajectory": null,
+            "extra_allowed_hosts": [],
+            "kwargs": {
+                "max_tokens": 10240,
+                "temperature": 1.0,
+                "top_p": 0.95,
+                "seed": 0
+            },
+            "mcp_servers": []
+        },
+        "user_agent": null,
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "stream": false,
+            "record": false,
+            "cpu_enforcement_policy": "auto",
+            "memory_enforcement_policy": "auto",
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": null,
+            "override_gpus": null,
+            "override_tpu": null,
+            "mounts": null,
+            "extra_docker_compose": [],
+            "kwargs": {},
+            "extra_allowed_hosts": []
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "disable": false
+        },
+        "override_error_policy": {},
+        "artifacts": [],
+        "extra_instruction_paths": [],
+        "extra_instructions": [],
+        "job_id": "d2121397-7957-4758-bda0-9647563a61dc",
+        "source_trial": null
+    },
+    "agent_info": {
+        "name": "direct",
+        "version": "1.0.0",
+        "model_info": {
+            "name": "dory2-4b-k4",
+            "provider": null
+        }
+    },
+    "agent_result": {
+        "n_input_tokens": 429,
+        "n_cache_tokens": null,
+        "n_output_tokens": 3449,
+        "cost_usd": null,
+        "model_usage": {
+            "dory2-4b-k4": {
+                "n_input_tokens": 429,
+                "n_cache_tokens": 0,
+                "n_output_tokens": 3449,
+                "cost_usd": null
+            }
+        },
+        "rollout_details": null,
+        "metadata": {
+            "finish_reason": "stop",
+            "file": "/workspace/Python__4.py",
+            "saved": true
+        }
+    },
+    "verifier_result": {
+        "rewards": {
+            "reward": 1.0
+        }
+    },
+    "verifier_environment_mode": "shared",
+    "exception_info": null,
+    "started_at": "2026-12-28T00:55:45.795859Z",
+    "finished_at": "2026-12-28T01:01:01.292792Z",
+    "environment_setup": {
+        "started_at": "2026-12-28T00:55:45.797725Z",
+        "finished_at": "2026-12-28T00:55:48.009553Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-12-28T00:55:48.009601Z",
+        "finished_at": "2026-12-28T00:55:48.009646Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-12-28T00:59:58.229188Z",
+        "finished_at": "2026-12-28T01:00:50.391749Z"
+    },
+    "verifier": {
+        "started_at": "2026-12-28T01:00:50.591235Z",
+        "finished_at": "2026-12-28T01:00:51.030345Z"
+    },
+    "step_results": null,
+    "reward_valid": true
+}

@@ -72,7 +72,7 @@ def main():
     if job.startswith("humanevalfix"):                       # its check passes a file without tests, so make sure that they were there
         for t in trials:
             saved = folder / t["name"] / "agent/saved.py"
-            if t["reward"] == 1 and not re.search(r"# The task's own tests.*\ndef check\(.*\n    assert .*\ncheck\(\w+\)\s*$", saved.read_text(), re.S):
+            if t["reward"] == 1 and not re.search(r"# The task's own tests.*\ndef check\(.*\n +assert .*\ncheck\(\w+\)\s*$", saved.read_text(), re.S):
                 print("passed without tests:", t["name"])
 
     if publish:
