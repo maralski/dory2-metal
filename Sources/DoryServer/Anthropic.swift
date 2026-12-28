@@ -37,7 +37,7 @@ extension API {
         var r = Assistant.Request(talk); try common(&r, x); r.stop = try f.strings("stop_sequences") ?? []
         r.tools = try (f.array("tools") ?? []).filter { $0["input_schema"] != nil }.map { try API.function($0, parameters: "input_schema") }; try API.choice(&r, x.given("tool_choice"))
         let kind = x.given("thinking")?["type"]?.string; r.think = kind != nil && kind != "disabled"
-        if let e = x.given("output_config")?.given("effort")?.string { r.briefly = e == "low" }
+        if let e = x.given("output_config")?.given("effort")?.string { r.briefly = e == "low" }; keepShort(&r, x)
         if let form = (x.given("output_config")?.given("format") ?? x.given("output_format")), form["type"]?.string == "json_schema" { guard let s = form["schema"] else { throw APIError(.badRequest, "the output format lacks a schema") }; r.format = .schema(s) }
         return r
     }

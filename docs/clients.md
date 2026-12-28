@@ -188,4 +188,4 @@ A program in a Docker container reaches the Mac at `http://host.docker.internal:
 - **The answer breaks off and ends with `length`**: the program allows too few tokens. Raise its limit.
 - **There is no reasoning**: the program allows less than 2,048 tokens, [too few for it](api.md#reasoning). Raise its limit, let it ask for reasoning, or start the server with `--think-limit 500`.
 - **The answer is empty and ends with `length`**: that was so before version 0.1.3. `dory --version` tells which one you have.
-- **The answer takes long to start**: the program does not show the reasoning. Try `dory2-4b-k2`, or `dory serve --think-limit 1500`.
+- **The answer takes long to start**: the program does not show the reasoning. Try `dory serve --brief`, which keeps it short, `dory2-4b-k2`, or `dory serve --think-limit 1500`.

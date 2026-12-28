@@ -56,7 +56,7 @@ public actor Assistant {
         var thinks: Bool { think && mostReasoning != 0 && (limit ?? .max) >= Request.leastToThink }
         var isChat: Bool { if case .conversation = input { true } else { false } }
         /// Whether the answer starts with reasoning.
-        var reasons: Bool { isChat && thinks && call == .free }
+        public var reasons: Bool { isChat && thinks && call == .free }
         func reasoning(within limit: Int) -> Int { max(1, min(mostReasoning ?? .max, limit - min(limit / 2, Request.keptForAnswer))) }
         public init(_ conversation: [Message]) { input = .conversation(conversation) }
         public init(continuing text: String) { input = .text(text) }
@@ -91,12 +91,19 @@ public actor Assistant {
     static let textStart = 1
     static let enough = "\n\nI have thought about this for long enough, so I will answer now.\n"
 
-    private struct Prepared { let prompt: [Int], guide: Guide? }
+    /// How many tokens of the prompt the next one of the conversation starts with, too. The words that ask for short reasoning follow the last question only, and
+    /// can share a token with its end. Nil: everything up to the answer stays.
+    nonisolated func lasting(_ r: Request, _ prompt: [Int]) -> Int? {
+        guard r.briefly else { return nil }; var next = r; next.briefly = false
+        return zip(prompt, tokens(of: next)).prefix { $0 == $1 }.count
+    }
+
+    private struct Prepared { let prompt: [Int], lasting: Int?, guide: Guide? }
     /// Finds what is wrong with a request before it waits for its turn.
     private nonisolated func prepare(_ r: Request) throws -> Prepared {
         let prompt = tokens(of: r); guard prompt.count < context else { throw DoryError.tooLong(tokens: prompt.count, limit: context) }
         if let k = r.loops, !(1...4).contains(k) { throw DoryError.text("the number of loops must be from 1 to 4, not \(k)") }
-        return Prepared(prompt: prompt, guide: try r.format.map { try Guide($0, tokenizer, thinking: r.reasons, calls: !r.tools.isEmpty) })
+        return Prepared(prompt: prompt, lasting: lasting(r, prompt), guide: try r.format.map { try Guide($0, tokenizer, thinking: r.reasons, calls: !r.tools.isEmpty) })
     }
     private func write(_ r: Request, _ ready: Prepared, _ out: AsyncThrowingStream<Output, Error>.Continuation) throws {
         try Task.checkCancellation(); let prompt = ready.prompt, guide = ready.guide, room = context - prompt.count, limit = max(1, min(r.limit ?? room, room)), chat = r.isChat, thinking = r.reasons
@@ -111,7 +118,7 @@ public actor Assistant {
             }
         }
         var ended = false; let interruption = thinking ? Dory.Interruption(after: r.reasoning(within: limit), unless: OutputParser.thinkEnd, tokens: tokenizer.encode(Assistant.enough) + [OutputParser.thinkEnd]) : nil
-        let a = try model.write(after: prompt, limit: limit, loops: r.loops ?? loops, sampling: r.sampling, guide: r.call == .free ? guide : nil, interruption: interruption, guess: r.guess, draft: nil, reuse: true) { token in
+        let a = try model.write(after: prompt, lasting: ready.lasting, limit: limit, loops: r.loops ?? loops, sampling: r.sampling, guide: r.call == .free ? guide : nil, interruption: interruption, guess: r.guess, draft: nil, reuse: true) { token in
             if Dory.ends.contains(token) { ended = true; return false }
             if chat { send(parser.add(token)) } else { let s = plain.add(token); if !s.isEmpty { send([.text(s)]) } }
             return found == nil && !Task.isCancelled

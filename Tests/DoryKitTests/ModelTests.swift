@@ -86,6 +86,39 @@ struct ModelTests {
         #expect(w.decode(last.tokens) == w.decode(try ask(talk + notes(7), reuse: false).tokens))
     }
 
+    /// How many tokens two prompts start with in common.
+    func shared(_ a: [Int], _ b: [Int]) -> Int { zip(a, b).prefix { $0 == $1 }.count }
+    func brief(_ talk: [Message], think: Bool = true) -> Assistant.Request { var r = Assistant.Request(talk); r.briefly = true; r.think = think; r.sampling = greedy; r.limit = 64; return r }
+
+    /// The words that ask for short reasoning follow the last question only, and can share a token with its end.
+    @Test(arguments: [true, false]) func knowsWhatStaysOfAQuestionWithShortReasoning(_ think: Bool) async throws {
+        let dory = try await ModelTests.dory.get()
+        for end in ["", "one colour", "one colour.", "(the) \"best\"?\"", "one colour:\n", "one colour:\n\n", "one colour ", "x = {", "```\nx\n```", "a\r\n", "7", "色", "🙂"] {
+            let talk = [Message(.system, "Be kind."), Message(.user, "Hello!"), Message(.assistant, "Hi."), Message(.user, end)], now = dory.tokens(of: brief(talk, think: think)), stays = try #require(dory.lasting(brief(talk, think: think), now))
+            #expect(stays == shared(now, dory.tokens(of: brief(talk + [Message(.assistant, "Red."), Message(.user, "And another one.")], think: think))), "after \(end.debugDescription)"); #expect(now.count - stays < 24)
+        }
+        var usual = brief([Message(.user, "Hello!")]); usual.briefly = false; #expect(dory.lasting(usual, dory.tokens(of: usual)) == nil)
+    }
+    /// So the next prompt goes on from the end of that question, also where only two states are kept.
+    @Test(arguments: [8, 2]) func goesOnAfterShortReasoning(_ states: Int) async throws {
+        let dory = try await ModelTests.dory.get(), m = ModelTests.model, usual = m.mostSnapshots, long = "In \(states) harbours: " + String(repeating: "The harbour office keeps the tide tables on the wall. ", count: 12); m.mostSnapshots = states; defer { m.mostSnapshots = usual }
+        func ask(_ talk: [Message], reuse: Bool = true) throws -> (prompt: [Int], answer: Answer) { let r = brief(talk), p = dory.tokens(of: r); return (p, try m.write(after: p, lasting: dory.lasting(r, p), limit: 12, loops: 1, sampling: greedy, guide: nil, reuse: reuse)) }
+        let red = Message(.assistant, "Red."), first = [Message(.user, long + "Name one colour.")], second = first + [red, Message(.user, long + "And another one.")], third = second + [red, Message(.user, "And a third one?")]
+        try m.reset(); let a = try ask(first), b = try ask(second), c = try ask(third); #expect(a.answer.reused < 10)
+        #expect(b.answer.reused == shared(a.prompt, b.prompt)); #expect(b.answer.reused > a.prompt.count - 24); #expect(c.answer.reused == shared(b.prompt, c.prompt)); #expect(c.answer.reused > b.prompt.count - 24)
+        // A prompt with a call after the question, read in one go. The next one adds another call. Then comes another conversation, and after that a new question: the text goes on from the first question.
+        func call(_ city: String) -> [Message] { [Message(.assistant, "", calls: [ToolCall(name: "get_weather", arguments: ["city": .string(city)])]), Message(.tool, "Snow in \(city). " + long + long)] }
+        let oslo = [Message(.user, long + "Is it colder in Oslo or in Rome?")] + call("Oslo"), rome = oslo + call("Rome"), why = rome + [Message(.assistant, "In Oslo."), Message(.user, "Why?")]
+        try m.reset(); let d = try ask(oslo), e = try ask(rome); _ = try ask([Message(.user, "Give this a title: " + long)]); let f = try ask(why); #expect(e.answer.reused == d.prompt.count - 1); #expect(shared(d.prompt, f.prompt) > 100)
+        if states == 8 { #expect(f.answer.reused == shared(d.prompt, f.prompt)) }                                                          // two states are too few for this
+        for (talk, got) in [(second, b), (third, c)] { #expect(try ask(talk, reuse: false).answer.tokens == got.answer.tokens) }          // and none of it changed an answer
+    }
+    @Test func answersTheNextQuestionWithoutReadingTheLastOneAgain() async throws {
+        let dory = try await ModelTests.dory.get(), first = brief([Message(.user, String(repeating: "The harbour office keeps the tide tables on the wall. ", count: 20) + "Name one colour.")]), a = try await all(first); #expect(!a.text.isEmpty)
+        guard case .conversation(let talk) = first.input else { return }; let next = brief(talk + [Message(.assistant, a.text), Message(.user, "And another one.")]), b = try await all(next)
+        #expect(b.answer.reused == shared(dory.tokens(of: first), dory.tokens(of: next))); #expect(b.answer.reused > 200)
+    }
+
     func all(_ r: Assistant.Request) async throws -> (reasoning: String, text: String, calls: [ToolCall], finish: Assistant.Finish, answer: Answer) {
         var x = (reasoning: "", text: "", calls: [ToolCall](), finish: Assistant.Finish.end, answer: Answer())
         for try await p in try await ModelTests.dory.get().respond(to: r) { switch p { case .reasoning(let s): x.reasoning += s; case .text(let s): x.text += s; case .call(let c): x.calls.append(c); case .done(let f, let a): x.finish = f; x.answer = a } }; return x

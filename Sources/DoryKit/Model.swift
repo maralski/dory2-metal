@@ -24,7 +24,7 @@ public final class Dory {
     private let settings: MTLBuffer, settingAt: [[Setting]]                       // [loops][run]: the model's fixed inputs for each loop count
     private struct Setting { var gain = 0, shift = 0, gate = 0, agate = 0, seam = 0 }
     private var full: Cursor, sketch: Cursor, context: Int
-    private var text: [Int] = [], lastIDs: [Int] = [], snapshots: [Snapshot] = [], asked = 0, parked: [Held] = []             // the tokens read so far, and other texts; see `resume`
+    private var text: [Int] = [], lastIDs: [Int] = [], snapshots: [Snapshot] = [], asked = 0, stays = 0, parked: [Held] = []             // the tokens read so far, and other texts; see `resume`
     private let quickDrafts: Bool
     private let first, state, stream, input, z, mixed, neurons, flags, list, count, sum, change, adapter, factor, call: MTLBuffer
     let scores: MTLBuffer
@@ -115,9 +115,10 @@ public final class Dory {
     /// Earlier texts that are kept besides the current one, and the memory they may take together: 1.2 GB for 16,000 tokens with 4 loops, 0.5 GB with one.
     /// Programs often switch between conversations, or ask for a title with one loop in the middle of a long one with four. With 0, only the current text is kept.
     public var mostParked = 3, parkedBytes = Int(ProcessInfo.processInfo.physicalMemory / 8)
-    /// A text with all that is needed to go on with it. `asked` is the length of its last prompt, `left` the time when another one took its place.
+    /// A text with all that is needed to go on with it. `asked` is the length of its last prompt, `stays` how much of that the next question leaves as it is, and
+    /// `left` the time when another text took its place.
     private struct Held {
-        var full: Cursor, context: Int, text: [Int], snapshots: [Snapshot], loops: Int, asked: Int, left = Date()
+        var full: Cursor, context: Int, text: [Int], snapshots: [Snapshot], loops: Int, asked: Int, stays: Int, left = Date()
         var bytes: Int { full.memory.reduce(0) { $0 + $1.tables.length + ($1.inputs?.length ?? 0) + $1.caches.reduce(0) { $0 + $1.length } } + snapshots.reduce(0) { $0 + $1.state.length } }
         /// How many of the tokens `ids` need not be read again if they go on from here.
         func reach(_ ids: [Int], _ k: Int) -> Int {
@@ -126,13 +127,13 @@ public final class Dory {
         }
     }
     private var here: Held {
-        get { Held(full: full, context: context, text: text, snapshots: snapshots, loops: loops, asked: asked) }
-        set { full = newValue.full; context = newValue.context; text = newValue.text; snapshots = newValue.snapshots; loops = newValue.loops; asked = newValue.asked }
+        get { Held(full: full, context: context, text: text, snapshots: snapshots, loops: loops, asked: asked, stays: stays) }
+        set { full = newValue.full; context = newValue.context; text = newValue.text; snapshots = newValue.snapshots; loops = newValue.loops; asked = newValue.asked; stays = newValue.stays }
     }
     /// Leaves the current text for `next`, and keeps it if there is room.
     private func move(to next: Held) {
         var old = here; here = next; guard old.text.count >= 64, mostParked > 0 else { return }
-        if old.snapshots.count > 4 { old.snapshots = [old.snapshots[0]] + old.snapshots.suffix(3) }
+        let all = old.snapshots; if all.count > 4 { old.snapshots = all.indices.filter { $0 == 0 || $0 >= all.count - 3 || all[$0].position == old.stays }.map { all[$0] } }
         guard old.bytes <= parkedBytes else { return }; old.left = Date()
         parked.append(old); while parked.count > mostParked || parked.reduce(0, { $0 + $1.bytes }) > parkedBytes { parked.remove(at: leastMissed()) }
     }
@@ -158,13 +159,13 @@ public final class Dory {
             for (from, to) in zip(used, m) { for (a, b) in zip(from.caches, to.caches) { e.copy(from: a, sourceOffset: 0, to: b, destinationOffset: 0, size: n * Memory.keep) } }
             e.endEncoding(); c.commit(); c.waitUntilCompleted(); if let error = c.error { throw DoryError.gpu("copying a text failed: \(error.localizedDescription)") }
         }
-        return Held(full: Cursor(memory: m), context: size, text: Array(text.prefix(n)), snapshots: snapshots.filter { $0.position <= n }, loops: k, asked: 0)
+        return Held(full: Cursor(memory: m), context: size, text: Array(text.prefix(n)), snapshots: snapshots.filter { $0.position <= n }, loops: k, asked: 0, stays: 0)
     }
 
     /// Starts a text like `reset`, but keeps what the new text has in common with an earlier one. Returns the number of tokens that need not be read again.
-    /// At least one token is left to read.
-    func resume(_ ids: [Int], loops k: Int) throws -> Int {
-        defer { asked = ids.count }; var n = here.reach(ids, k)
+    /// At least one token is left to read. The next question of the conversation will leave the first `stays` tokens as they are.
+    func resume(_ ids: [Int], stays: Int, loops k: Int) throws -> Int {
+        defer { asked = ids.count; self.stays = stays }; var n = here.reach(ids, k)
         if let (i, m) = parked.enumerated().map({ ($0, $1.reach(ids, k)) }).max(by: { $0.1 < $1.1 }), m > n { let p = parked.remove(at: i); move(to: p); n = m }
         guard n > 0 else {
             if text.count < 64 || mostParked == 0 { try reset(loops: k) } else { move(to: try newPlace(loops: k)); try prepareDrafts() }

@@ -26,6 +26,8 @@ public final class DoryServer: Sendable {
         public var mostReasoning: Int? = 8192
         /// Reasons also where a request allows few tokens and does not mention reasoning. Otherwise the model answers such a request at once.
         public var reasonsInShortAnswers = false
+        /// Keeps the reasoning short where a request does not say how much it wants.
+        public var briefly = false
         /// Longest silence while an answer is being made, in seconds. A request that waits longer, for example behind others, gets signs of life, as many programs give up after a minute or two.
         public var patience = 10.0
         /// Gets a line for every request.
@@ -182,6 +184,12 @@ struct API: Sendable {
         let asked = says(x, ["reasoning_effort", "thinking", "enable_thinking", "think", "thinking_budget", "thinking_budget_tokens"]) || says(x.given("reasoning"), ["effort", "enabled", "max_tokens", "summary"])
             || says(x.given("chat_template_kwargs"), ["enable_thinking", "medium_effort", "thinking_budget"])
         if !asked, !settings.reasonsInShortAnswers, (r.limit ?? .max) < Assistant.Request.roomToThink { r.think = false }
+    }
+
+    /// With `Settings.briefly`, a request that says nothing about how much to reason gets the short way. Where the model does not reason, its prompt stays as it is.
+    func keepShort(_ r: inout Assistant.Request, _ x: JSON) {
+        let howMuch = x.given("reasoning_effort") ?? x.given("reasoning")?.given("effort") ?? x.given("chat_template_kwargs")?.given("medium_effort") ?? x.given("output_config")?.given("effort")
+        if settings.briefly, r.reasons, howMuch == nil, x.given("think")?.string == nil { r.briefly = true }
     }
 
     /// How much to think. NVIDIA trained two ways, a normal one and a shorter one, besides none at all.

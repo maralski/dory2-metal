@@ -30,12 +30,15 @@ extension Dory {
     }
     /// Tokens to add in place of the model's own once an answer has `after` tokens, unless `unless` is among them by then.
     struct Interruption { var after: Int, unless: Int, tokens: [Int] }
-    func write(after prompt: [Int], limit: Int = 3000, loops: Int? = nil, sampling: Sampling = Sampling(), guide: Guide?, interruption: Interruption? = nil, guess: Bool = true, draft: Bool? = nil, reuse: Bool = true, each: (Int) -> Bool = { _ in true }) throws -> Answer {
-        precondition(!prompt.isEmpty && limit > 0); var a = Answer(), text = prompt, picker = Picker(sampling, guide); let start = Date()
-        if reuse { a.reused = try resume(prompt, loops: loops ?? self.loops) } else { try reset(loops: loops) }
+    /// `lasting`: how many tokens of the prompt the conversation's next one starts with, too, if what follows them is for this answer only.
+    func write(after prompt: [Int], lasting: Int? = nil, limit: Int = 3000, loops: Int? = nil, sampling: Sampling = Sampling(), guide: Guide?, interruption: Interruption? = nil, guess: Bool = true, draft: Bool? = nil, reuse: Bool = true, each: (Int) -> Bool = { _ in true }) throws -> Answer {
+        precondition(!prompt.isEmpty && limit > 0); var a = Answer(), text = prompt, picker = Picker(sampling, guide); let start = Date(), end = prompt.count - 1, stays = min(lasting ?? end, end)
+        if reuse { a.reused = try resume(prompt, stays: stays, loops: loops ?? self.loops) } else { try reset(loops: loops) }
         // Later prompts often share the system message, everything before one of the last messages, or everything up to where the model starts to think. Some
-        // programs end every prompt with one or two messages about the state of things, and replace them in the next one.
-        let starts = prompt.indices.filter { prompt[$0] == Dory.messageStart }, marks = reuse ? starts.dropFirst().prefix(1) + starts.dropLast().suffix(3) + [prompt.count - 1] : []; var new = 0
+        // programs end every prompt with one or two messages about the state of things, and replace them in the next one. If only `lasting` tokens stay, the next
+        // question goes on from there. Where that is in the last message, the end of the prompt needs no state of its own: the few tokens in between are read quickly.
+        let starts = prompt.indices.filter { prompt[$0] == Dory.messageStart }, ends = stays > starts.dropLast().last ?? 0 ? [stays] : [stays, end]
+        let marks = reuse ? (starts.dropFirst().prefix(1) + starts.dropLast().suffix(3) + ends).sorted() : []; var new = 0
         for m in marks where m > seen && m < prompt.count { _ = try read(text: Array(prompt[seen..<m])); try remember(new: new); new += 1 }
         var token = picker.pick(try read(text: Array(prompt[seen...])).baseAddress!, at: text.count).token; picker.wrote(token); text.append(token)
         a.loops = self.loops; a.promptTokens = prompt.count; a.promptSeconds = Date().timeIntervalSince(start); let begin = Date(), draft = guess && (draft ?? Dory.draftLoops.contains(self.loops))

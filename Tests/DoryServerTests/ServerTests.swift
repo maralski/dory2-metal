@@ -132,6 +132,25 @@ final class Echo: Backend, @unchecked Sendable {
         let status = try await with(s) { try await get($0, path, method: "POST", ["Content-Type": "application/json"], body: body.compact).status }
         #expect(status == 200); #expect(echo.last.think); #expect(echo.last.mostReasoning == 500)
     }
+    /// `dory serve --brief` counts for programs that leave open how much to reason, and changes nothing where the model does not reason.
+    @Test(arguments: ["/v1/chat/completions", "/v1/responses", "/v1/messages", "/api/chat"]) func reasonsBrieflyUnlessAskedForMore(_ path: String) async throws {
+        let claude = path == "/v1/messages", ollama = path == "/api/chat", responses = path == "/v1/responses", on: [JSON.Member] = claude ? [.init("thinking", ["type": "adaptive"])] : []
+        func ask(_ briefly: Bool, limit: Int = 4096, _ more: [JSON.Member]) async throws -> [Bool] {
+            var s = DoryServer.Settings(); s.briefly = briefly; let n = JSON(limit), size: JSON.Member = ollama ? .init("options", ["num_predict": n]) : .init(responses ? "max_output_tokens" : "max_tokens", n)
+            let body = JSON.object([.init(responses ? "input" : "messages", user("hi")), .init("stream", false), size] + more).compact
+            #expect(try await with(s) { try await get($0, path, method: "POST", ["Content-Type": "application/json"], body: body).status } == 200); return [echo.last.think, echo.last.briefly]
+        }
+        func effort(_ e: String) -> [JSON.Member] { claude ? on + [.init("output_config", ["effort": .string(e)])] : [ollama ? .init("think", .string(e)) : responses ? .init("reasoning", ["effort": .string(e)]) : .init("reasoning_effort", .string(e))] }
+        #expect(try await ask(false, on) == [true, false]); #expect(try await ask(true, on) == [true, true])
+        for (e, short) in [("low", true), ("medium", false), ("high", false)] { #expect(try await ask(true, effort(e)) == [true, short]); #expect(try await ask(false, effort(e)) == [true, short]) }
+        #expect(try await ask(true, claude ? [] : effort("none")) == [false, false])                             // no reasoning
+        if !claude { #expect(try await ask(true, limit: 500, []) == [false, false]) }                            // too little room for it
+        if ollama { #expect(try await ask(true, [.init("think", true)]) == [true, true]); #expect(try await ask(true, [.init("think", false)]) == [false, false]) }
+        if path == "/v1/chat/completions" {
+            #expect(try await ask(true, [.init("thinking_budget", 0)]) == [true, false]); #expect(try await ask(true, [.init("tools", [ServerTests.tool]), .init("tool_choice", "required")]) == [true, false])
+            for (more, short) in [(["enable_thinking": true], true), (["thinking_budget": 4000], true), (["reasoning": ["effort": "high"]], false), (["chat_template_kwargs": ["medium_effort": false]], false)] as [(JSON, Bool)] { #expect(try await ask(true, more.object!) == [true, short]) }
+        }
+    }
     @Test(arguments: [["reasoning": ["enabled": false]], ["reasoning": ["effort": "none"]], ["thinking": ["type": "disabled"]], ["enable_thinking": false], ["chat_template_kwargs": ["enable_thinking": false]]] as [JSON]) func chatKnowsManyWaysToTurnThinkingOff(_ x: JSON) async throws {
         _ = try await post("/v1/chat/completions", .object([.init("messages", user("hi"))] + x.object!)); #expect(!echo.last.think)
     }

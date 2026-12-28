@@ -24,7 +24,7 @@ Model
 
 Answers
     --no-think        answer at once, without reasoning first
-    --brief           keep the reasoning short
+    --brief           keep the reasoning short. Also for `dory serve`, for programs that do not say how much the model should reason
     --think-limit N   most tokens of reasoning before the model has to answer; 0 sets no limit (default 8192). Also for `dory serve`,
                       where the model then reasons in short answers, too
     --hide-thinking   do not show the reasoning (it goes to standard error, the answer to standard output)
@@ -152,10 +152,10 @@ func pull() async throws {
 }
 func serve() async throws {
     var s = DoryServer.Settings(); s.host = text("--host") ?? s.host; s.port = UInt16(whole("--port", 0...65_535) ?? Int(s.port)); s.key = text("--api-key") ?? ProcessInfo.processInfo.environment["DORY_API_KEY"]; if s.key == "" { s.key = nil }
-    s.aliases = given["--alias"] ?? []; s.mostReasoning = thinkLimit; s.reasonsInShortAnswers = text("--think-limit") != nil; s.origins = given["--allow-origin"] ?? []; if !has("--quiet") { s.log = { say($0) } }
+    s.aliases = given["--alias"] ?? []; s.mostReasoning = thinkLimit; s.reasonsInShortAnswers = text("--think-limit") != nil; s.briefly = has("--brief"); s.origins = given["--allow-origin"] ?? []; if !has("--quiet") { s.log = { say($0) } }
     let dory = try await load(), server = try DoryServer(dory, s), port = try await server.start(), at = "http://\(s.host.contains(":") ? "[\(s.host)]" : s.host):\(port)"
     say("""
-    Dory2.0-4B is ready at \(at), with \(loops) loop\(loops == 1 ? "" : "s"). Models: dory2-4b, and dory2-4b-k1 to dory2-4b-k4 for a fixed number of loops
+    Dory2.0-4B is ready at \(at), with \(loops) loop\(loops == 1 ? "" : "s")\(s.briefly ? " and short reasoning" : ""). Models: dory2-4b, and dory2-4b-k1 to dory2-4b-k4 for a fixed number of loops
       OpenAI     \(at)/v1
       Anthropic  \(at)
       Ollama     \(at)

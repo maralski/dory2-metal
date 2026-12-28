@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `dory serve --brief` keeps the reasoning short for programs that do not say how much the model should reason, as `dory --brief` does for one question. Before, the server took the option and ignored it. A request can still ask for normal
+  reasoning with an effort of `medium` or above. In the Swift package it is `DoryServer.Settings.briefly`.
+- With short reasoning, the next question of a conversation no longer makes the model read the one before again. NVIDIA's format asks for short reasoning right after the last question and nowhere else, so the model's state is now also remembered
+  where that question ends. After a question with 3,400 tokens, the first word of the next answer came after 0.5 to 0.7 s instead of 10 to 17 s with 4 loops. This goes for `dory --brief`, `dory serve --brief` and an effort of `low`.
+
 ## 0.1.9 (2026-12-27)
 
 - Prose is written faster, by about 4 to 12 % depending on the text: where thousands of words could come next, only the likeliest 512 are sorted now. Code and plain explanations gain little or nothing, as few words fit there. The answers stay exactly the same.

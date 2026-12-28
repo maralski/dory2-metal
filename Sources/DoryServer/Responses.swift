@@ -14,7 +14,7 @@ extension API {
         guard !talk.isEmpty else { throw APIError(.badRequest, "'input' is empty") }
         var r = Assistant.Request(talk); try common(&r, x); r.stop = []; r.limit = try f.int("max_output_tokens", 1...Int.max)
         r.tools = try (f.array("tools") ?? []).filter { $0["type"]?.string == "function" }.map { try API.function($0) }; try API.choice(&r, x.given("tool_choice"))
-        try API.effort(&r, x.given("reasoning")?.given("effort")?.string); leaveOutReasoning(&r, x)
+        try API.effort(&r, x.given("reasoning")?.given("effort")?.string); leaveOutReasoning(&r, x); keepShort(&r, x)
         if let form = x.given("text")?.given("format") {
             switch form["type"]?.string { case "text": break; case "json_object": r.format = .json
             case "json_schema": guard let s = form["schema"] else { throw APIError(.badRequest, "'text.format' lacks a schema") }; r.format = .schema(s)
