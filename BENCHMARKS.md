@@ -16,7 +16,8 @@ More benchmarks are being run and will be added here. The interval covers only t
 ## How they were run
 
 - The model gets each task once, in one message, without tools and without a second try. So the scores are the model's, not those of an agent around it. A small Harbor agent, [direct_agent.py](benchmarks/harbor/direct_agent.py), sends the
-  task's own instruction with a note about how to answer, and saves the last code block of the answer as the file that the task asks for. An answer in another form counts as wrong.
+  task's own instruction with a note about how to answer, and saves the answer as the file that the task asks for: the last code block for a program, the content of the last `\boxed{}` for a question with a short answer.
+  An answer in another form counts as wrong.
 - `dory serve` ran with its default settings, on a MacBook Pro with M3 Max. Reasoning was on, and the server ends it after 8,192 tokens. An answer could have 10,240 tokens, reasoning included.
 - Temperature 1.0 and top-p 0.95, as NVIDIA recommends, and seed 0.
 - Harbor 0.31.0. The [configurations](benchmarks/harbor/configs) name the exact version of each set of tasks.

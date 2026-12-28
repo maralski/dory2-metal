@@ -3,8 +3,8 @@
 """A Harbor agent that asks the model once and saves its answer, without tools or a second try.
 
 Harbor's versions of AIME, GPQA, LiveCodeBench and HumanEvalFix expect an agent that writes a file in the container. This one sends the task's own
-instruction and a note about how to answer, and writes the last code block of the answer to the file that the task names. So the score is the
-model's, not that of an agent around it.
+instruction and a note about how to answer, and writes the last code block of the answer, or for questions with a short answer the content of the last
+\\boxed{}, to the file that the task names. So the score is the model's, not that of an agent around it.
 
 HumanEvalFix keeps its tests in the file to repair, and its check only runs that file. A file without them would always pass, so the task's own tests
 are added to the end of whatever the model returns. The request and the whole answer, with the reasoning, are kept as an ATIF trajectory.
@@ -29,6 +29,13 @@ You have no tools and cannot run anything here: answer in one message. Where the
 content of that file in a fenced code block at the end of your answer instead. The last code block of your answer is saved as `{file}`, and nothing else is."""
 
 
+NOTE_BOXED = """
+
+---
+You have no tools and cannot run anything here: answer in one message. You cannot create `{file}` yourself. End your answer with what belongs in that \
+file, and only that, inside \\boxed{{}}. The content of the last \\boxed{{}} is saved as `{file}`, and nothing else is."""
+
+
 def target(instruction: str) -> str:
     """The file that the task wants."""
     if m := re.search(r"\bPython__\d+\.py\b", instruction):
@@ -37,14 +44,15 @@ def target(instruction: str) -> str:
 
 
 def extract(answer: str, file: str) -> str:
-    """The last code block. Without one: for a program nothing, otherwise what is in the last \\boxed{}, or the last line."""
-    blocks = re.findall(r"^[ \t]*```[^\n]*\n(.*?)^[ \t]*```[ \t]*$", answer, re.S | re.M)
+    """The last code block for a program, the content of the last \\boxed{} for anything else. Without one, nothing."""
     if file.endswith(".py"):
+        blocks = re.findall(r"^[ \t]*```[^\n]*\n(.*?)^[ \t]*```[ \t]*$", answer, re.S | re.M)
         return blocks[-1] if blocks else ""
-    text = blocks[-1].strip() if blocks else answer.strip()
-    if boxed := re.findall(r"\\boxed\{([^{}]*)\}", text):
-        return boxed[-1].strip()
-    return text.splitlines()[-1].strip() if text else ""
+    boxed = re.findall(r"\\boxed\s*\{((?:[^{}]|\{[^{}]*\})*)\}", answer)
+    text = boxed[-1].strip() if boxed else ""
+    if m := re.fullmatch(r"\\(?:text|textbf|mathrm|mathbf)\{([^{}]*)\}", text):
+        text = m[1].strip()
+    return re.sub(r"^\(([A-D])\)$", r"\1", text)
 
 
 def tests(instruction: str) -> str:
@@ -64,7 +72,7 @@ class DirectAgent(BaseAgent):
 
     @override
     def version(self) -> str:
-        return "1.0.0"
+        return "1.1.0"
 
     @override
     async def setup(self, environment: BaseEnvironment) -> None:
@@ -73,7 +81,7 @@ class DirectAgent(BaseAgent):
     @override
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         file = target(instruction)
-        prompt = instruction.rstrip() + NOTE.format(file=file)
+        prompt = instruction.rstrip() + (NOTE if file.endswith(".py") else NOTE_BOXED).format(file=file)
         model = (self.model_name or "dory2-4b").split("/")[-1]
         asked = datetime.now(timezone.utc)
         async with httpx.AsyncClient(timeout=None) as client:
