@@ -15,6 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = str(HERE.parent.parent)
+REACHED = {1, 10, 33, 80, 93, 108, 109, 119, 122, 127, 132, 140, 142, 145, 147, 154, 158}  # tasks whose reasoning reached the limit in jobs/humanevalfix
 WITHHELD = "[withheld: GPQA's authors ask that its questions are not put online as plain text]"
 SECRET = re.compile(r"\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|hf_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b|-----BEGIN [A-Z ]*PRIVATE KEY")
 
@@ -29,6 +30,8 @@ def wilson(k, n, z=1.96):
 def group(job, task):
     if job.startswith("aime"):
         return "AIME 2025" if re.search(r"/i{1,2}-\d+$", task) else "AIME 2024"
+    if job.startswith("humanevalfix-test"):                 # see configs/humanevalfix-test-*.yaml
+        return "reached the limit before" if int(task.split("-")[-1]) in REACHED else "random others"
     return "all"
 
 

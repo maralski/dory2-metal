@@ -1,0 +1,16 @@
+# Can settings stop reasoning that does not come to an end? Here: temperature 0.6.
+# The 17 tasks of HumanEvalFix whose reasoning reached the limit in jobs/humanevalfix, and 17 others picked at random. Seed 1 instead of 0.
+datasets:
+  - name: bigcode/humanevalfix
+    ref: sha256:f3188245370b2ea142c6442591299c955202cfdf822371b4c6e9e5baf7dafe32
+    task_names: [bigcode/python-1, bigcode/python-10, bigcode/python-33, bigcode/python-80, bigcode/python-93, bigcode/python-108, bigcode/python-109, bigcode/python-119, bigcode/python-122, bigcode/python-127, bigcode/python-132, bigcode/python-140, bigcode/python-142, bigcode/python-145, bigcode/python-147, bigcode/python-154, bigcode/python-158, bigcode/python-0, bigcode/python-8, bigcode/python-18, bigcode/python-26, bigcode/python-32, bigcode/python-37, bigcode/python-56, bigcode/python-68, bigcode/python-102, bigcode/python-104, bigcode/python-117, bigcode/python-123, bigcode/python-124, bigcode/python-130, bigcode/python-135, bigcode/python-137, bigcode/python-162]
+agents:
+  - import_path: direct_agent:DirectAgent
+    model_name: dory2-4b-k4
+    n_concurrent: 1
+    kwargs:
+      max_tokens: 10240
+      temperature: 0.6
+      top_p: 0.95
+      seed: 1
+n_concurrent_trials: 3

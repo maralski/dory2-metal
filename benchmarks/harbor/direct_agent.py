@@ -61,9 +61,9 @@ def tests(instruction: str) -> str:
 
 
 class DirectAgent(BaseAgent):
-    def __init__(self, *args, api_base="http://127.0.0.1:8427/v1", max_tokens=34816, temperature=1.0, top_p=0.95, seed=0, **kwargs):
+    def __init__(self, *args, api_base="http://127.0.0.1:8427/v1", max_tokens=34816, temperature=1.0, top_p=0.95, seed=0, extra=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.api_base, self.body = api_base, {"max_tokens": max_tokens, "temperature": temperature, "top_p": top_p, "seed": seed}
+        self.api_base, self.body = api_base, {"max_tokens": max_tokens, "temperature": temperature, "top_p": top_p, "seed": seed, **(extra or {})}  # extra: further members of the request
 
     @staticmethod
     @override
