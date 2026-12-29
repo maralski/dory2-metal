@@ -1,0 +1,2870 @@
+{
+    "schema_version": 3,
+    "created_at": "2026-12-28T02:02:20.759691Z",
+    "harbor": {
+        "version": "0.31.0",
+        "is_editable": false
+    },
+    "n_concurrent_trials": 3,
+    "retry": {
+        "max_retries": 0,
+        "exclude_exceptions": [
+            "APIResponseValidationError",
+            "AgentAuthenticationError",
+            "AgentSafetyRefusalError",
+            "AgentTimeoutError",
+            "AgentVersionTooOldError",
+            "ApiProviderResourceNotFoundError",
+            "AuthenticationError",
+            "BadRequestError",
+            "BudgetExceededError",
+            "CancelledError",
+            "ContentPolicyViolationError",
+            "ContextLengthExceededError",
+            "ContextWindowExceededError",
+            "DspyImportError",
+            "MissingExtraError",
+            "ModelNotFoundError",
+            "NonZeroAgentExitCodeError",
+            "NotFoundError",
+            "OutputLengthExceededError",
+            "OutputTokenExceededError",
+            "PermissionDeniedError",
+            "RegradeError",
+            "RewardFileEmptyError",
+            "RewardFileNotFoundError",
+            "ServiceOperationsUnsupportedError",
+            "UnprocessableEntityError",
+            "UnsupportedModelParametersError",
+            "UnsupportedParamsError",
+            "VercelScopeError",
+            "VerifierOutputParseError",
+            "VerifierTimeoutError"
+        ],
+        "wait_multiplier": 1.0,
+        "min_wait_sec": 1.0,
+        "max_wait_sec": 60.0
+    },
+    "trials": [
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-5",
+                "type": "package",
+                "digest": "sha256:18980c264140d2817778e1bc839b1e74e614519bb17341e82a160ab16e850c16",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/87",
+                "type": "package",
+                "digest": "sha256:ac67f84546a0a4f2d8b832911794c8bb2c57dfab06ce99a4b8c53753c0d2b0a1",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-14",
+                "type": "package",
+                "digest": "sha256:a4a5a3234edf9e84f1c5d3ee02d741094c972eb96ef81f9b8e51cc48b0ace135",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/83",
+                "type": "package",
+                "digest": "sha256:532165190ddd6110ded1e6a8065f65597fd010433cfc6dfa745228c09f46daef",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-1",
+                "type": "package",
+                "digest": "sha256:760ac92c36b66b1bcd37433c93c155b9eede4321e88f532784c4e63f878c9698",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-2",
+                "type": "package",
+                "digest": "sha256:fb84392862c732ab3f203c3c28e177b6180adc440112e739ebe0923824c1cc59",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-12",
+                "type": "package",
+                "digest": "sha256:5ea0c18d6bd470e11ef82ceac7b4d681bee471f348b57e5e185385c18023302e",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-1",
+                "type": "package",
+                "digest": "sha256:31c56ad7c1b37547e8ed53d22978c150b3ef1962f3f396da37755b599f5345b6",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/71",
+                "type": "package",
+                "digest": "sha256:034f25198f283114041e498382e18962c971a518234932c82b7827b5bf29e0d5",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/68",
+                "type": "package",
+                "digest": "sha256:4068b97bf23bf7c44bb4b2fe8ab99d038387e2e7d18b003e8765f80eb5f567c6",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/75",
+                "type": "package",
+                "digest": "sha256:477af0e69c622852fd77eea901242be2934f79fdab502b947459d11e96c8a599",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/60",
+                "type": "package",
+                "digest": "sha256:44d9c86ece2e1e4c6be072f7cb34a7fa1294000db648e0f2bdf0a27294a3a479",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/74",
+                "type": "package",
+                "digest": "sha256:ce54be73c2ca526a21cde007c516def90d6a42120249487c6be1c9d41e6d6172",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/85",
+                "type": "package",
+                "digest": "sha256:28b29ce4cd4428524d4b17d8a1a86e7e36d1aa2888ae4c3eeeeb377658ec9567",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-3",
+                "type": "package",
+                "digest": "sha256:08cb03b31a36ea0212fb549900cda1c005997e9a294a61d15f05233667fed90b",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-14",
+                "type": "package",
+                "digest": "sha256:54f96148feab00c03f9135286911fe7e446e327c1db1d0c4426202a0fbe002ed",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-11",
+                "type": "package",
+                "digest": "sha256:f8e3df7e8fee50cc99e28f5f105ab9323e9b2241e40e05e2c84e12cacac2ed19",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/69",
+                "type": "package",
+                "digest": "sha256:1672141b4b81cccb12be61577501e22036163fc693d05bb0485cf6dadb1dd62f",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-15",
+                "type": "package",
+                "digest": "sha256:5a57a6a79dd8e44d99748bb497329404719ba29b811139959d0be75130c325ff",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/64",
+                "type": "package",
+                "digest": "sha256:9645ec675daa0ba50d2cf680ac99e21d1a6ea1c87d018662a78d1f426592a944",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/70",
+                "type": "package",
+                "digest": "sha256:f10047eff683b06598880cb2cb17961235b6ae19d07388ccf80960bf6de54464",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-12",
+                "type": "package",
+                "digest": "sha256:ca3cb714af2e351ba15da10d49edfd5b77ad98d64792d11a713ef17a0546ab63",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-4",
+                "type": "package",
+                "digest": "sha256:ec2e018cb6027ada82940089254be7c26b12331a9d69ee468f0e724d804c00db",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-2",
+                "type": "package",
+                "digest": "sha256:c9f81964cc5b01adc1dac6496f8f70e0c1105f300c9124fe1373a6d456cd7c8f",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/61",
+                "type": "package",
+                "digest": "sha256:2b4b1d619b7b52d4370e2c46015a9a397121eec3481bea38d8773e432a61e26c",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-6",
+                "type": "package",
+                "digest": "sha256:a67a4f02c03e7d9b7d2cf7dba0db16cc9711b6f2bf1fedf7d84e862f707ccd05",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-9",
+                "type": "package",
+                "digest": "sha256:ec8e59b95b63684bc7c5e194e712bd8a8993bc50e0c3fbb837e2ffab03a445f3",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/66",
+                "type": "package",
+                "digest": "sha256:9b6298d2ffc0fb8a2c27eb0d24743e7c576eb7b5b036c8dc61c12a6d9e6c3cc8",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-6",
+                "type": "package",
+                "digest": "sha256:4f7d0483f12606dae91f04a4ae62d2a131c0f6b4773f018c5951762fd929f021",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-7",
+                "type": "package",
+                "digest": "sha256:e665af6a8ce3c3f12c97c1cbdea0d6a8b40a59d3a1d32d35dd69e368dcf308e2",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/79",
+                "type": "package",
+                "digest": "sha256:1ce318b671dfc116f97d666aeac967a80d092b03fdee6da5e15347333a1e07ec",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-3",
+                "type": "package",
+                "digest": "sha256:3f7dd9dd8457e7884a15d9530c787cfce1514393b6040bad25823468053a0d3c",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/72",
+                "type": "package",
+                "digest": "sha256:cc8fdbd879f639c5716981459113ea60c119df78622bde27af563060c342ba66",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/81",
+                "type": "package",
+                "digest": "sha256:0d64f02e8ef566430d4ed7f55b853bdcab75fb17f86400ceab6107fc92c92580",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-15",
+                "type": "package",
+                "digest": "sha256:dda5bc2552bbb14c30185cb106579353dab9487f73596d94d95bc96cfcbb4d62",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/67",
+                "type": "package",
+                "digest": "sha256:ed38d3a08a68c0cccbdebc90b1d5e5f8bb6ed3f97e237162b8cf597252eb92d4",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/62",
+                "type": "package",
+                "digest": "sha256:c8737c38a4e3c1ef3de93024f5d91f42dea11b62ce6e40d356dbf52877144379",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/82",
+                "type": "package",
+                "digest": "sha256:f0c8e38cbdf53c41983f5edf1094c8a42f03a40ddd3bfe76c0397421d064b25f",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/65",
+                "type": "package",
+                "digest": "sha256:f08c1760504196cdc6fdddb7f7ff6e208fcc36e8905c592f2a30b160a4ba8d7a",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-8",
+                "type": "package",
+                "digest": "sha256:401e68dba547e1365b2e455d25d883d3c334f036c3f7b671b70b75f920eba379",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-10",
+                "type": "package",
+                "digest": "sha256:9a8dc79d8ebc3829facc5d750c7738557c270712998b11236d0960d1f63e07a5",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/86",
+                "type": "package",
+                "digest": "sha256:047b200f80614ede985f775823cb7f5d477e6e4ae2e5272f5d4826c494cedd67",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-5",
+                "type": "package",
+                "digest": "sha256:48602d4f14b471fb7b3cde83c43bd6f2897317ecd6194b1907b75e07adc8c280",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-7",
+                "type": "package",
+                "digest": "sha256:c9798a26cc28770553b32f7387bffc7dbe91b3fa1f4b6dc038eb108b919afb21",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-4",
+                "type": "package",
+                "digest": "sha256:e5f07f4beedf681dc7483cfdfa2d22dbbf3bd5d302c8d347d26ba3c7beddd903",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-10",
+                "type": "package",
+                "digest": "sha256:4f03b092c1fa52720e661938b32efd3146c2099705cab65e9c3bcc3eaf3acb34",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-13",
+                "type": "package",
+                "digest": "sha256:b45bf880e8458793819b134fd52266b3208c517c7e9af492c5ad5ba03018d22c",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/84",
+                "type": "package",
+                "digest": "sha256:c4fe151f0f1b9ead628ef9e48d39a48208a0e4fbebc426a1c11e4eba490bf053",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-8",
+                "type": "package",
+                "digest": "sha256:bb0fd690f37e2ddd84e08550155ce94a63edf9e54d1e65d2b57ace0d3640e415",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/ii-9",
+                "type": "package",
+                "digest": "sha256:f398d883e8d8745efbd12fa76dc4eefcb568f75a6ea10393dd8685c19487c56a",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/89",
+                "type": "package",
+                "digest": "sha256:c58d2c24a702b525f3fbce329da04b9631d06aa81e2444362f139a531c3a282c",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/77",
+                "type": "package",
+                "digest": "sha256:bf592c1cc84f0445a75e085fd492a222940cde02c75f9d835e166adb6f93aa07",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/76",
+                "type": "package",
+                "digest": "sha256:1fa8e3ae99cce854eceba74fbf8e39d731226529acddf828dc60abdc6641b07e",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/63",
+                "type": "package",
+                "digest": "sha256:bfd9f4515602c3202777c675d4e9ed21be6d316d60e18d03c4c28e5cff6cec92",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/88",
+                "type": "package",
+                "digest": "sha256:36df4c3c67f89214ca4fde62b670daf51ea841955e68e92d48dbd54b07d900f9",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/73",
+                "type": "package",
+                "digest": "sha256:379b4490974878a45cc69e9c8df18e591aa23e1aa2ed2f123dcc1b0f969f3024",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/78",
+                "type": "package",
+                "digest": "sha256:57a0003c7f4d4ec2e1ecb85c3e1e959ead1a6a375e55eceeb87a4a2c31859e2a",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-11",
+                "type": "package",
+                "digest": "sha256:3f6c28e4073c6623aba450062a516ccb5090f6270e380e78617f66e732c23f27",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/i-13",
+                "type": "package",
+                "digest": "sha256:d4c75efb50f4e1a8d5e5dd875f23bdfbe2ac184a8be224bcdf87abc567319dca",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "aime/80",
+                "type": "package",
+                "digest": "sha256:313106691b3d7906505916f63e4ee035f30ceaaffb9777d5ccf460a220caade3",
+                "source": "aime/aime"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "import_path": "direct_agent:DirectAgent",
+                "model_name": "dory2-4b-k4",
+                "skip_model_parsing": false,
+                "n_concurrent": 1,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "max_tokens": 10240,
+                    "temperature": 1.0,
+                    "top_p": 0.95,
+                    "seed": 0
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        }
+    ]
+}

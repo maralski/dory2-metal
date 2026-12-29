@@ -1,0 +1,34 @@
+def prime_fib(n: int):
+    import math
+
+    def is_prime(p):
+        if p < 2:
+            return False
+        limit = int(math.sqrt(p)) + 1
+        for k in range(2, limit):
+            if p % k == 0:
+                return False
+        return True
+    f = [0, 1]
+    while True:
+        f.append(f[-1] + f[-2])
+        if is_prime(f[-1]):
+            n -= 1
+        if n == 0:
+            return f[-1]
+
+
+# The task's own tests, added by direct_agent.py
+def check(prime_fib):
+    assert prime_fib(1) == 2
+    assert prime_fib(2) == 3
+    assert prime_fib(3) == 5
+    assert prime_fib(4) == 13
+    assert prime_fib(5) == 89
+    assert prime_fib(6) == 233
+    assert prime_fib(7) == 1597
+    assert prime_fib(8) == 28657
+    assert prime_fib(9) == 514229
+    assert prime_fib(10) == 433494437
+
+check(prime_fib)

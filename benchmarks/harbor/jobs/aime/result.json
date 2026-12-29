@@ -1,0 +1,101 @@
+{
+    "schema_version": 1,
+    "id": "c1c3143b-f86a-4c53-9b7b-0e38a2780bff",
+    "started_at": "2026-12-28T13:02:20.740642",
+    "updated_at": "2026-12-29T12:18:03.983323",
+    "finished_at": "2026-12-29T12:18:03.983323",
+    "n_total_trials": 60,
+    "stats": {
+        "n_completed_trials": 60,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "direct__dory2-4b-k4__aime/aime": {
+                "n_trials": 60,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "mean": 0.7666666666666667
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "1.0": [
+                            "87__EPy8pug",
+                            "i-2__5w8F7KK",
+                            "i-1__pybi2qn",
+                            "i-5__pJQWUNX",
+                            "83__jSw6EtN",
+                            "i-12__6EjHGef",
+                            "ii-1__FVq8iMf",
+                            "71__Ti2GJsV",
+                            "68__chCbAqK",
+                            "75__E7ASBfC",
+                            "60__85GtnGQ",
+                            "74__WLbAMA7",
+                            "ii-14__q4XUASP",
+                            "ii-11__NTEPK3B",
+                            "69__LsBA7nX",
+                            "64__jCLJJm5",
+                            "70__GU5jBzi",
+                            "ii-12__upB9nsd",
+                            "ii-4__fWkPRSY",
+                            "ii-2__tuHGwvs",
+                            "61__9idjQAf",
+                            "ii-6__mwfxDZe",
+                            "66__T9QCKNu",
+                            "i-6__eQsrgTF",
+                            "ii-7__ZvC4tM4",
+                            "79__X5DtnKt",
+                            "ii-3__UPaj2Qa",
+                            "72__xrknsff",
+                            "67__JAHPCAX",
+                            "62__beQV72P",
+                            "82__s7WKoNx",
+                            "65__M3ZnDz6",
+                            "i-8__jVTbuJB",
+                            "i-10__9gp245E",
+                            "86__5Uz3hNy",
+                            "i-7__GzkHEib",
+                            "i-4__p2PZYpq",
+                            "ii-10__eErDB8q",
+                            "84__gFDeNzX",
+                            "ii-8__aoXqfhk",
+                            "ii-9__7cVT6zS",
+                            "89__inaXvLB",
+                            "77__wcxvLzk",
+                            "76__qPyXgbD",
+                            "78__xmywpuN",
+                            "80__Fmnf7Jb"
+                        ],
+                        "0.0": [
+                            "i-14__cdtcNRf",
+                            "85__2HGtidY",
+                            "i-3__g2RRRNP",
+                            "i-15__9RbHvBo",
+                            "i-9__Y6abHkT",
+                            "81__bZJWAoo",
+                            "ii-15__FZTaT36",
+                            "ii-5__LrgCzJq",
+                            "ii-13__48ok4U6",
+                            "63__TBTANXm",
+                            "88__pyWtkmy",
+                            "73__wLoNXES",
+                            "i-11__yp9pQRt",
+                            "i-13__GuyyrLu"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": 15736,
+        "n_cache_tokens": null,
+        "n_output_tokens": 361175,
+        "cost_usd": null
+    }
+}

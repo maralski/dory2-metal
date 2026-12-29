@@ -3,7 +3,7 @@
 """Sums up a Harbor job, checks it, and makes it fit to publish.
 
     python3 benchmarks/harbor/report.py humanevalfix              the score, and what looks wrong
-    python3 benchmarks/harbor/report.py humanevalfix --publish    also takes local paths out of the files, and GPQA's questions and answers
+    python3 benchmarks/harbor/report.py humanevalfix --publish    also takes local paths out of the files, AIME's problems, and GPQA's questions and answers
 """
 import json
 import math
@@ -17,6 +17,9 @@ HERE = Path(__file__).resolve().parent
 REPO = str(HERE.parent.parent)
 REACHED = {1, 10, 33, 80, 93, 108, 109, 119, 122, 127, 132, 140, 142, 145, 147, 154, 158}  # tasks whose reasoning reached the limit in jobs/humanevalfix
 WITHHELD = "[withheld: GPQA's authors ask that its questions are not put online as plain text]"
+LEFT_OUT = ("[left out: the problem, which is copyrighted by the Mathematical Association of America. The dataset has it under this task's name. "
+            "In the model's answer, […] stands for passages that repeat it]")
+ASKED = re.compile(r"(.*? 999 inclusive\.\s+)(.*?)(\s+---\nYou have no tools.*)", re.S)       # AIME's instruction, the problem, and the note of direct_agent.py
 SECRET = re.compile(r"\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|hf_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b|-----BEGIN [A-Z ]*PRIVATE KEY")
 
 
@@ -33,6 +36,23 @@ def group(job, task):
     if job.startswith("humanevalfix-test"):                 # see configs/humanevalfix-test-*.yaml
         return "reached the limit before" if int(task.split("-")[-1]) in REACHED else "random others"
     return "all"
+
+
+def without(problem, text, n=10):
+    """The text without passages of n or more words in a row that are also in the problem."""
+    word = re.compile(r"[A-Za-z0-9]+")
+    asked, found = [w.lower() for w in word.findall(problem)], list(word.finditer(text))
+    known, repeated = {tuple(asked[i:i + n]) for i in range(len(asked) - n + 1)}, [False] * len(found)
+    for i in range(len(found) - n + 1):
+        if tuple(m[0].lower() for m in found[i:i + n]) in known:
+            repeated[i:i + n] = [True] * n
+    out, at = "", 0
+    for i, m in enumerate(found):
+        if repeated[i]:
+            if i == 0 or not repeated[i - 1]:
+                out += text[at:m.start()] + "[…]"
+            at = m.end()
+    return out + text[at:]
 
 
 def main():
@@ -81,6 +101,17 @@ def main():
     if publish:
         for f in sorted(p for p in folder.rglob("*") if p.is_file()):
             text = old = f.read_text()
+            if job.startswith("aime") and f.name == "trajectory.json" and LEFT_OUT not in text:
+                x = json.loads(text)
+                question, *answers = x["steps"]
+                if not (m := ASKED.fullmatch(question["message"])):
+                    sys.exit(f"{f}: cannot tell the problem from the instruction")
+                question["message"] = m[1] + LEFT_OUT + m[3]
+                for s in answers:
+                    for k in ("message", "reasoning_content"):
+                        if s.get(k):
+                            s[k] = without(m[2], s[k])
+                text = json.dumps(x, indent=1, ensure_ascii=False)
             if job.startswith("gpqa"):
                 if f.name == "trajectory.json":
                     x = json.loads(text)

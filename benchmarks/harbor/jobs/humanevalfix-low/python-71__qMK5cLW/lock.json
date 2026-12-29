@@ -1,0 +1,50 @@
+{
+    "schema_version": 2,
+    "task": {
+        "name": "bigcode/python-71",
+        "type": "package",
+        "digest": "sha256:5016b54cac46ab849d716f6f802fb2b592a052604c20e921452a7c350b699df2",
+        "source": "bigcode/humanevalfix"
+    },
+    "install_only": false,
+    "timeout_multiplier": 1.0,
+    "agent": {
+        "import_path": "direct_agent:DirectAgent",
+        "model_name": "dory2-4b-k4",
+        "skip_model_parsing": false,
+        "n_concurrent": 1,
+        "skills": [],
+        "resume_trajectory": false,
+        "extra_allowed_hosts": [],
+        "kwargs": {
+            "max_tokens": 10240,
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "seed": 0,
+            "extra": {
+                "reasoning_effort": "low"
+            }
+        },
+        "mcp_servers": []
+    },
+    "bridge_inputs": {},
+    "skills": [],
+    "environment": {
+        "type": "docker",
+        "force_build": false,
+        "delete": true,
+        "stream": false,
+        "record": false,
+        "cpu_enforcement_policy": "auto",
+        "memory_enforcement_policy": "auto",
+        "extra_docker_compose": [],
+        "kwargs": {},
+        "extra_allowed_hosts": []
+    },
+    "verifier": {
+        "disable": false,
+        "environment_mode": "shared"
+    },
+    "artifacts": [],
+    "override_error_policy": {}
+}
