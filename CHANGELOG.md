@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Answers in the terminal look as they should: bold text, lists, tables, code, quotes, links and formulas instead of the marks of Markdown and LaTeX, also while they are being written. This goes for `dory chat` and for a single question. Files and
+  pipes get what the model wrote, as before, and `--plain` keeps it in the terminal, too.
+- `dory chat` has a real input line, with the keys of a shell: moving and deleting by words, undo, earlier questions with the arrow up and Control-R, several lines, and pasted text as one piece. Questions can be typed while the model still answers. `/`
+  lists the commands, among them `/loops`, `/think`, `/copy` and `/stats`, which work without a new start. The reasoning is folded away when the answer begins, and Control-O shows it. Questions are kept in `~/.dory2/history`, apart from those that begin
+  with a space.
+- The chat says what answers: the weights that were really loaded, the loops, and how much the model reasons. If `--model` names a folder with other weights than `--weights` asks for, it says so, and it names options that have no effect in a chat. In the Swift
+  package it is `Assistant.weights`.
+- `--stats` has a new form that names the weights, too, with colours in a terminal: `261 tokens at 45/s · 30 read in 0.35 s · 4 loops · 4-bit weights`. After a second question, `34 of 1,234 read` means that the model knew the rest already.
+- `dory bench` draws a table that fills up while it measures, with headings that say what each number is. A file or a pipe gets the same as aligned text, with a line for each number of loops. What it measures has not changed.
 - `dory serve --brief` keeps the reasoning short for programs that do not say how much the model should reason, as `dory --brief` does for one question. Before, the server took the option and ignored it. A request can still ask for normal
   reasoning with an effort of `medium` or above. In the Swift package it is `DoryServer.Settings.briefly`.
 - With short reasoning, the next question of a conversation no longer makes the model read the one before again. NVIDIA's format asks for short reasoning right after the last question and nowhere else, so the model's state is now also remembered

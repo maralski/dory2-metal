@@ -46,6 +46,40 @@ git clone https://github.com/maralski/dory2-metal && cd dory2-metal && swift bui
 The program is then `.build/release/dory`.
 </details>
 
+## Chat in the terminal
+
+`dory chat` starts a conversation, with the 8-bit weights and normal reasoning unless you ask for something else:
+
+```bash
+dory chat --weights 4bit --brief --stats
+```
+
+```
+  ╭───╮    dory2-metal 0.1.9
+──┤ ◉ ├──  Dory2.0-4B · 4-bit weights · 4 loops · short reasoning
+  ╰───╯    ~/.dory2/dory2-4b-4bit
+
+❯ what is the meaning of life
+
+○ Reasoned for 4 s · ctrl+o shows it
+
+◉ There is no single, objectively proven answer to the meaning of life.
+
+  • Philosophically: Existentialists like Sartre and Camus argued life has no built-in meaning.
+  • Practically: Many people find meaning in relationships, creativity, work and learning.
+
+  261 tokens at 45/s · 30 read in 0.35 s · 4 loops · 4-bit weights
+```
+
+Bold text, lists, tables, code and formulas look as they should, also while they are being written. The first lines, and the one below the input, say what answers: the weights
+that were really loaded, not the ones that were asked for, the number of loops, and how much the model reasons. `--stats` adds the last line.
+
+- **Keys.** The input knows the keys of a shell: Control-A, E, W, U, K, Y and R, words with Alt, earlier questions with the arrow up. `?` lists them. A `\` before Enter starts a new line, and so does Shift-Enter if the terminal passes it on.
+- **Commands.** `/` lists them: `/new` starts over, `/copy` copies the last answer, `/loops 2` and `/think short` change how the next one is made, `/stats` shows the speed.
+- **While it answers,** you can type the next question, which waits for its turn. Esc stops the answer. Control-O shows all of the reasoning, not only its last lines.
+
+Your questions are kept in `~/.dory2/history`, on this Mac only, in a file that other users cannot read. One that begins with a space is not kept. Through a pipe, or with `--plain`, the chat is mere text.
+
 ## Use it from other programs
 
 `dory serve` listens on `http://127.0.0.1:8427`. No key is needed; where a program insists on one, type anything.

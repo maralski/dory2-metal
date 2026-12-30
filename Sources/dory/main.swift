@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import DoryKit
 import DoryServer
+import DoryTerminal
 import Foundation
 
 let help = """
@@ -9,7 +10,7 @@ dory runs NVIDIA Nemotron-Labs Dory2.0-4B on the GPU of this Mac.
 
     dory pull                     download the model from Hugging Face (8.2 GB) and convert it (4 GB stay)
     dory "Why is the sky blue?"   answer a question; `-` stands for text from standard input
-    dory chat                     have a conversation
+    dory chat                     have a conversation. `?` lists the keys, `/` the commands
     dory serve                    start an API server for programs that know OpenAI, Anthropic or Ollama
     dory bench                    measure the speed on this Mac
     dory info                     show what is installed
@@ -34,7 +35,8 @@ Answers
     --top-p P         choose among the likeliest words that together have this probability (default 0.95)
     --seed N          the same seed gives the same answer
     --schema FILE     answer with JSON that follows this JSON Schema; `json` allows any JSON object
-    --stats           show the speed afterwards
+    --plain           do not turn Markdown into bold text, lists and tables, and chat without an input line. This is always so for a file or a pipe
+    --stats           show the speed afterwards, and what the answer was made with
 
 Server
     --host H          address to listen on (default 127.0.0.1, which only this Mac can reach)
@@ -48,7 +50,8 @@ pull
     --weights W       8bit, 4bit or both
     --keep            keep the original files
 
-Models are in ~/.dory2, or in the folder that the variable DORY2_HOME names.
+Models are in ~/.dory2, or in the folder that the variable DORY2_HOME names. So are the questions of `dory chat`, in the file `history`; one that begins with
+a space is not kept.
 """
 
 func say(_ s: String, end: String = "\n") { FileHandle.standardError.write(Data((s + end).utf8)) }
@@ -60,7 +63,7 @@ func gb(_ n: Int) -> String { String(format: "%.1f GB", Double(n) / 1e9) }
 var words = Array(CommandLine.arguments.dropFirst()), plain: [String] = []
 nonisolated(unsafe) var given: [String: [String]] = [:]
 let withValue: Set = ["--loops", "--weights", "--model", "--context", "--system", "--max-tokens", "--think-limit", "--temperature", "--top-p", "--seed", "--schema", "--host", "--port", "--api-key", "--alias", "--allow-origin"]
-let without: Set = ["--small", "--no-think", "--brief", "--hide-thinking", "--stats", "--quiet", "--keep", "--no-guess", "--help", "--version"]
+let without: Set = ["--small", "--no-think", "--brief", "--hide-thinking", "--stats", "--quiet", "--keep", "--plain", "--no-guess", "--help", "--version"]
 while !words.isEmpty {
     var w = words.removeFirst()
     if w == "--" { plain += words; break }
@@ -82,11 +85,11 @@ let loops = whole("--loops", 1...4) ?? 4, context = whole("--context", 1...Assis
 let thinkLimit: Int? = { let n = whole("--think-limit", 0...Int.max) ?? 8192; return n == 0 ? nil : n }()
 let weights: Weights = { switch text("--weights") { case nil: .bits8; case let w?: Weights(rawValue: w) ?? { if plain.first == "pull", w == "both" { return .bits8 }; fail("--weights takes 8bit or 4bit") }() } }()
 
-func load() async throws -> Assistant {
+func model() -> URL {
     let folder = text("--model").map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Library.folder(weights)
-    guard Library.isModel(folder) else { fail(text("--model") != nil ? "there is no model in \(folder.path)" : "the \(weights.rawValue) model is not here yet. Get it with `dory pull\(weights == .bits8 ? "" : " --weights \(weights.rawValue)")`") }
-    return try await Assistant(folder: folder, loops: loops, context: context, small: has("--small"))
+    guard Library.isModel(folder) else { fail(text("--model") != nil ? "there is no model in \(folder.path)" : "the \(weights.rawValue) model is not here yet. Get it with `dory pull\(weights == .bits8 ? "" : " --weights \(weights.rawValue)")`") }; return folder
 }
+func load() async throws -> Assistant { try await Assistant(folder: model(), loops: loops, context: context, small: has("--small")) }
 func request(_ talk: [Message], goesOn: Bool = false) -> Assistant.Request {
     var r = Assistant.Request(talk); r.goesOn = goesOn; r.think = !has("--no-think"); r.briefly = has("--brief"); r.limit = whole("--max-tokens", 1...Int.max); r.mostReasoning = thinkLimit; r.guess = !has("--no-guess")
     if let limit = r.limit, limit < Assistant.Request.roomToThink, !r.briefly, text("--think-limit") == nil { r.think = false }          // reasoning would use up most of so little room
@@ -96,20 +99,21 @@ func request(_ talk: [Message], goesOn: Bool = false) -> Assistant.Request {
     }
     return r
 }
-/// Writes an answer to the terminal as it comes, and returns it.
+/// Writes an answer to the terminal as it comes, and returns it. Its Markdown becomes bold text, lists and tables there, but a file or another program gets it as it is.
 func show(_ dory: Assistant, _ r: Assistant.Request) async throws -> Message {
-    var m = Message(.assistant, ""), thought = "", dim = false; let hide = has("--hide-thinking"), color = isatty(2) == 1, both = isatty(1) == 1
+    var m = Message(.assistant, ""), thought = ""; let hide = has("--hide-thinking"), color = isatty(2) == 1, both = isatty(1) == 1
+    var printer = Printer.isUseful && !has("--plain") && r.format == nil ? Printer() : nil
     for try await p in dory.respond(to: r) {
         switch p {
-        case .reasoning(let s): thought += s; if !hide { if color, !dim { say("\u{1B}[2m", end: ""); dim = true }; say(s, end: "") }
+        case .reasoning(let s): thought += s; if !hide { say(color ? "\u{1B}[2m\(s)\u{1B}[0m" : s, end: "") }              // nothing to clean up if somebody stops the program here
         case .text(let s):
-            if m.text.isEmpty, !thought.isEmpty, !hide { if dim { say("\u{1B}[0m", end: ""); dim = false }; say(both || !color ? "\n" : "") }
-            m.text += s; FileHandle.standardOutput.write(Data(s.utf8))
+            if m.text.isEmpty, !thought.isEmpty, !hide { say(both || !color ? "\n" : "") }
+            m.text += s; if printer != nil { printer!.add(s) } else { FileHandle.standardOutput.write(Data(s.utf8)) }
         case .call: break
         case .done(let f, let a):
-            if dim { say("\u{1B}[0m", end: "") }; if !m.text.hasSuffix("\n") { FileHandle.standardOutput.write(Data("\n".utf8)) }
+            if printer != nil { printer!.end() } else if !m.text.hasSuffix("\n") { FileHandle.standardOutput.write(Data("\n".utf8)) }
             if f == .limit { say("[stopped after \(a.tokens.count) tokens]") }
-            if has("--stats") { say(String(format: "[%d tokens at %.0f per second with %d loops; read %d tokens in %.2f s, %d of them known from before]", a.tokens.count, a.tokensPerSecond, a.loops, a.promptTokens, a.promptSeconds, a.reused)) }
+            if has("--stats") { say((color ? "\n" : "") + statistics(a, dory.weights, inColor: color)) }
         }
     }
     if !thought.isEmpty { m.reasoning = thought }; return m
@@ -164,14 +168,24 @@ func serve() async throws {
     while true { try await Task.sleep(nanoseconds: 1_000_000_000_000) }
 }
 func chat() async throws {
-    let dory = try await load(), stop = Interrupt(); var talk = text("--system").map { [Message(.system, $0)] } ?? []; let start = talk
-    say("Dory2.0-4B with \(loops) loop\(loops == 1 ? "" : "s"). /new starts over, /exit or Control-D ends, Control-C stops an answer.")
+    let folder = model(), system = text("--system"); guard Chat.isPossible, !has("--plain") else { return try await plainChat() }
+    var s = ChatSettings(); s.version = DoryServer.version; s.folder = (folder.path as NSString).abbreviatingWithTildeInPath; s.system = system; s.loops = loops; s.stats = has("--stats"); s.showsReasoning = !has("--hide-thinking"); s.isData = has("--schema")
+    s.wanted = text("--weights") == nil ? nil : weights; s.history = Library.home.appendingPathComponent("history"); s.request = { request($0) }
+    let shown = [("--temperature", "temperature "), ("--top-p", "top-p "), ("--seed", "seed "), ("--max-tokens", "tokens at most: "), ("--think-limit", "reasoning at most: "), ("--context", "room for tokens: "), ("--schema", "JSON after ")]
+    s.options = shown.compactMap { name, words in text(name).map { words + $0 } } + (system == nil ? [] : ["instructions from --system"]) + (has("--small") ? ["with less memory"] : [])
+    s.unused = given.keys.filter { ["--keep", "--quiet", "--host", "--port", "--api-key", "--alias", "--allow-origin"].contains($0) }.sorted()
+    try await Chat.run(s) { try await load() }
+}
+/// The conversation as mere text, for other programs and for terminals that cannot do more.
+func plainChat() async throws {
+    let dory = try await load(), stop = Interrupt(); var talk = text("--system").map { [Message(.system, $0)] } ?? []; let start = talk, r = request([Message(.user, "")])
+    say("Dory2.0-4B with \(dory.weights.name), \(loops) loop\(loops == 1 ? "" : "s") and \(!r.reasons ? "no" : r.briefly ? "short" : "normal") reasoning. /new starts over, /exit or Control-D ends, Control-C stops an answer.")
     while true {
         say("\n> ", end: ""); guard let line = readLine() else { say(""); return }; let q = line.trimmingCharacters(in: .whitespaces)
         switch q { case "": continue; case "/exit", "/quit", "/bye": return; case "/new", "/clear": talk = start; say("(a new conversation)"); continue; default: break }
         let r = request(talk + [Message(.user, q)], goesOn: true)
-        do { let m = try await stop.run { try await show(dory, r) }; if Task.isCancelled { return }; if m.text.isEmpty { say("\u{1B}[0m(stopped)") } else { talk += [Message(.user, q), m] } }
-        catch is CancellationError { say("\u{1B}[0m(stopped)") } catch let e as DoryError { say("dory: \(e.localizedDescription)") }
+        do { let m = try await stop.run { try await show(dory, r) }; if Task.isCancelled { return }; if m.text.isEmpty { say("(stopped)") } else { talk += [Message(.user, q), m] } }
+        catch is CancellationError { say("(stopped)") } catch let e as DoryError { say("dory: \(e.localizedDescription)") }
     }
 }
 func ask(_ parts: [String]) async throws {
@@ -180,18 +194,17 @@ func ask(_ parts: [String]) async throws {
     _ = try await show(try await load(), r)
 }
 func bench() async throws {
-    let dory = try await load(); print(String(format: "%@ weights, loaded in %.2f s", weights.rawValue, dory.loadSeconds))
+    let dory = try await load(); print(String(format: "%@, loaded in %.2f s\n\nTokens per second:", dory.weights.name, dory.loadSeconds)); fflush(stdout)
     let code = (1...12).map { "def step_\($0)(value):\n    result = value * \($0)\n    return result\n" }.joined(separator: "\n")
-    let tasks = [("prose", "Write a story of about 300 words about a lighthouse keeper."), ("code", "Write a Python class for a binary search tree with insert, find and delete, and tests for it."), ("rework", "Rename `result` to `output` everywhere in this code and print all of it:\n\n" + code)]
+    let tasks = [("Writing prose", "Write a story of about 300 words about a lighthouse keeper."), ("Writing code", "Write a Python class for a binary search tree with insert, find and delete, and tests for it."), ("Changing a text", "Rename `result` to `output` everywhere in this code and print all of it:\n\n" + code)]
     let long = String(repeating: "The quick brown fox jumps over the lazy dog while the river runs past the old mill. ", count: 120)
-    print("loops   prose    code  rework   reading (tokens per second)")
+    var report = Report(["Loops"] + tasks.map(\.0) + ["Reading"])
     for k in text("--loops") == nil ? Array(1...4) : [loops] {
-        var line = "\(k)    "
-        for (_, q) in tasks { var r = request([Message(.user, q)]); r.loops = k; r.think = false; r.limit = 400; r.sampling.temperature = 0; for try await p in dory.respond(to: r) { if case .done(_, let a) = p { line += String(format: "%8.0f", a.tokensPerSecond) } } }
-        var r = Assistant.Request([Message(.user, "\(k) \(long)")]); r.loops = k; r.limit = 1; for try await p in dory.respond(to: r) { if case .done(_, let a) = p { line += String(format: "%10.0f", Double(a.promptTokens - a.reused) / a.promptSeconds) } }
-        print(line)
+        report.add("\(k)")
+        for (_, q) in tasks { var r = request([Message(.user, q)]); r.loops = k; r.think = false; r.limit = 400; r.sampling.temperature = 0; for try await p in dory.respond(to: r) { if case .done(_, let a) = p { report.add(String(format: "%.0f", a.tokensPerSecond)) } } }
+        var r = Assistant.Request([Message(.user, "\(k) \(long)")]); r.loops = k; r.limit = 1; for try await p in dory.respond(to: r) { if case .done(_, let a) = p { report.add(String(format: "%.0f", Double(a.promptTokens - a.reused) / a.promptSeconds)) } }
     }
-    print("memory: \(gb(memory()))")
+    report.end(); print("\nMemory: \(gb(memory()))")
 }
 func info() {
     print("dory2-metal \(DoryServer.version)\nmodels in \(Library.home.path)")

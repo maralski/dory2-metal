@@ -14,10 +14,12 @@ let package = Package(
     targets: [
         .target(name: "DoryKit"),
         .target(name: "DoryServer", dependencies: ["DoryKit"]),
-        .executableTarget(name: "dory", dependencies: ["DoryKit", "DoryServer"]),
+        .target(name: "DoryTerminal", dependencies: ["DoryKit"]),         // the chat, and answers with bold text, lists and tables
+        .executableTarget(name: "dory", dependencies: ["DoryKit", "DoryServer", "DoryTerminal"]),
         .executableTarget(name: "dory-check", dependencies: ["DoryKit"]), // measures speed and accuracy of the engine
         .testTarget(name: "DoryKitTests", dependencies: ["DoryKit"], resources: [.copy("Fixtures")]),
         .testTarget(name: "DoryServerTests", dependencies: ["DoryServer"]),
+        .testTarget(name: "DoryTerminalTests", dependencies: ["DoryTerminal"]),
     ],
     swiftLanguageModes: [.v5]
 )

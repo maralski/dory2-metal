@@ -14,6 +14,8 @@ public final class Dory {
     public static let words = 131_072, largestGuess = 8, promptStep = 32, longStep = 128
     public private(set) var loadSeconds = 0.0
     public private(set) var loops: Int
+    /// What the file really holds, whatever its name or its folder says.
+    public let weights: Weights
     /// Number of tokens that are part of the text.
     public var seen: Int { full.seen }
     /// GPU time of the last call in seconds.
@@ -38,7 +40,7 @@ public final class Dory {
         precondition((1...4).contains(loops)); let start = Date(), f = try ModelFile(model), g = try GPU(); file = f; gpu = g; self.loops = loops
         embed = try f.matrix("embed", Dory.words, 3072)
         let all = try [ModelFile.inputLayers, ModelFile.loopLayers, ModelFile.outputLayers].map { try $0.map { try Layer($0, of: f, g) } }; stages = all
-        self.quickDrafts = quickDrafts && all[0].contains { $0.kind == .mlp && $0.ins[0].blocks == nil }        // 4-bit weights serve as they are
+        weights = all[0].contains { $0.kind == .mlp && $0.ins[0].blocks != nil } ? .bits4 : .bits8; self.quickDrafts = quickDrafts && weights == .bits8        // 4-bit weights serve as they are
         update = try GPUMatrix(try f.matrix("update", 3072, 3072), in: f.file, g, "update"); updateBias = try g.buffer(try f.floats("update_bias", [3072]), "update bias")
         head = try GPUMatrix(try f.matrix("head", Dory.words, 3072), in: f.file, g, "head"); lastNorm = try g.buffer(try f.floats("last_norm", [3072]), "last norm")
 

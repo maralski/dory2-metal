@@ -13,6 +13,8 @@ public actor Assistant {
     public nonisolated let tokenizer: Tokenizer
     /// Seconds it took to load the files.
     public nonisolated let loadSeconds: Double
+    /// The weights that were loaded, 8-bit or 4-bit.
+    public nonisolated let weights: Weights
     /// The most tokens that a question and its answer may have together. Every token needs memory: 61 KB with 4 loops, 24 KB with one.
     public nonisolated let context: Int
     /// Counts the requests, so that reading ahead can stop for a new one.
@@ -27,7 +29,7 @@ public actor Assistant {
     public init(folder: URL, loops: Int = 4, context: Int = 65_536, small: Bool = false) async throws {
         precondition((1...4).contains(loops) && context > 0); let start = Date()
         async let words = Tokenizer(folder.appendingPathComponent("tokenizer.json"))            // both at the same time
-        model = try Dory(model: folder.appendingPathComponent(ModelFile.name), loops: loops, quickDrafts: !small); if small { model.mostSnapshots = 2; model.mostParked = 0 }
+        model = try Dory(model: folder.appendingPathComponent(ModelFile.name), loops: loops, quickDrafts: !small); weights = model.weights; if small { model.mostSnapshots = 2; model.mostParked = 0 }
         tokenizer = try await words; self.loops = loops; self.context = min(context, Assistant.largestContext); loadSeconds = Date().timeIntervalSince(start)
     }
 
