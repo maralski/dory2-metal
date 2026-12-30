@@ -7,6 +7,9 @@ Some advice for agents:
 
 - Their system messages are long, and the first answer has to wait until the model has read it: 27,000 tokens in Claude Code take over a minute with 4 loops. After that it is remembered, and the next request starts at once.
 - `dory2-4b-k1` reads and writes about twice as fast as `dory2-4b`, which runs 4 loops. It suits titles, summaries and other side jobs. For the agent itself stay with `dory2-4b`: it solved almost three times as many [programming tasks](../README.md#tested-with-agents).
+- opencode and pi have to be told how long an answer and a conversation may be. The settings below allow 32,000 tokens per answer, because [reasoning counts towards that](api.md#reasoning), and 131,072 for the conversation. For this the server needs more room than usual:
+  `dory serve --context 131072`. A conversation of more than 65,536 tokens then takes 8 GB of memory, not 4, and it gets slower: at 72,000 tokens the model wrote 32 tokens per second with 4 loops on an M3 Max, about half as many as usual.
+  On a Mac with less than 32 GB leave `--context` out and write 65536 instead of 131072. For pi, these limits were tested with version 0.74.0.
 - This is a model of 4 billion parameters. It does small, clear tasks well. Do not expect it to work through a large repository alone.
 
 ## Programs that know dory2-metal
@@ -51,21 +54,27 @@ This one was tested on the Mac itself, where it repaired a small Python file in 
 
 ## opencode (1.19.6)
 
-`~/.config/opencode/opencode.json`, then `opencode --model dory2-metal/dory2-4b`:
+Start the server with `dory serve --context 131072`. `~/.config/opencode/opencode.json`, then `opencode --model dory2-metal/dory2-4b`:
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
+  "small_model": "dory2-metal/dory2-4b-k1",
   "provider": {
     "dory2-metal": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "dory2-metal",
       "options": { "baseURL": "http://127.0.0.1:8427/v1" },
-      "models": { "dory2-4b": { "name": "Dory2.0-4B", "limit": { "context": 65536, "output": 16384 } } }
+      "models": {
+        "dory2-4b": { "name": "Dory2.0-4B", "limit": { "context": 131072, "output": 32000 } },
+        "dory2-4b-k1": { "name": "Dory2.0-4B, 1 loop", "limit": { "context": 131072, "output": 1024 } }
+      }
     }
   }
 }
 ```
+
+`small_model` writes the title of a conversation, and does so at once, because 1,024 tokens are [too few for reasoning](api.md#reasoning). Without it opencode asks `dory2-4b` for the title, too, and the first answer has to wait until the model has finished reasoning about that: 39 seconds in one test, more than 80 in another.
 
 ## goose (1.64.0)
 
@@ -75,7 +84,7 @@ GOOSE_PROVIDER=openai GOOSE_MODEL=dory2-4b OPENAI_HOST=http://127.0.0.1:8427 OPE
 
 ## pi (1.12.0)
 
-`~/.pi/agent/models.json`, then `pi --provider dory2-metal --model dory2-4b`:
+Start the server with `dory serve --context 131072`. `~/.pi/agent/models.json`, then `pi --provider dory2-metal --model dory2-4b`:
 
 ```json
 {
@@ -84,7 +93,7 @@ GOOSE_PROVIDER=openai GOOSE_MODEL=dory2-4b OPENAI_HOST=http://127.0.0.1:8427 OPE
       "baseUrl": "http://127.0.0.1:8427/v1",
       "api": "openai-completions",
       "apiKey": "none",
-      "models": [{ "id": "dory2-4b", "reasoning": true, "contextWindow": 65536, "maxTokens": 16384 }]
+      "models": [{ "id": "dory2-4b", "reasoning": true, "contextWindow": 131072, "maxTokens": 32000 }]
     }
   }
 }

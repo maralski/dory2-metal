@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- The model may reason for up to 32,768 tokens before it has to answer, not 8,192. In [the benchmarks](BENCHMARKS.md#reasoning-limit), 41 of 224 tasks had reached the old limit. With the new one the reasoning ends by itself in 39 of them, and 35 answers are
+  right instead of 19. Where it ends within 8,192 tokens, nothing changes. Reasoning that goes round in circles now takes about ten minutes on an M3 Max before the model answers, not two or three. `--think-limit 8192` brings the old limit back, for
+  `dory` and for `dory serve`. In the Swift package it is `DoryServer.Settings.mostReasoning`.
+- The settings for opencode and pi in [docs/clients.md](docs/clients.md) allow 32,000 tokens per answer, not 16,384, and a conversation of 131,072 tokens, not 65,536, with `dory serve --context 131072`. Reasoning counts towards the tokens of an answer, so with the old
+  settings long reasoning can leave as few as 1,024 for the answer itself. opencode also gets `dory2-4b-k1` for the titles of conversations. Without that, its first answer has to wait until the model has finished reasoning about the title. If you use these settings,
+  change yours, too.
+
 ## 0.2.1 (2026-12-30)
 
 - `/new` and `/clear` in `dory chat` clear the screen, too, and begin again with the lines that say what answers. Before, the old conversation stayed there, although the model had forgotten it. What has scrolled out of the window can still be found

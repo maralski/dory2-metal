@@ -26,7 +26,7 @@ Model
 Answers
     --no-think        answer at once, without reasoning first
     --brief           keep the reasoning short. Also for `dory serve`, for programs that do not say how much the model should reason
-    --think-limit N   most tokens of reasoning before the model has to answer; 0 sets no limit (default 8192). Also for `dory serve`,
+    --think-limit N   most tokens of reasoning before the model has to answer; 0 sets no limit (default 32768). Also for `dory serve`,
                       where the model then reasons in short answers, too
     --hide-thinking   do not show the reasoning (it goes to standard error, the answer to standard output)
     --system TEXT     instructions for the whole conversation
@@ -82,7 +82,7 @@ if has("--help") || plain == ["help"] { print(help); exit(0) }
 if has("--version") { print("dory2-metal \(DoryServer.version)"); exit(0) }
 
 let loops = whole("--loops", 1...4) ?? 4, context = whole("--context", 1...Assistant.largestContext) ?? 65_536
-let thinkLimit: Int? = { let n = whole("--think-limit", 0...Int.max) ?? 8192; return n == 0 ? nil : n }()
+let thinkLimit: Int? = { let n = whole("--think-limit", 0...Int.max) ?? 32_768; return n == 0 ? nil : n }()
 let weights: Weights = { switch text("--weights") { case nil: .bits8; case let w?: Weights(rawValue: w) ?? { if plain.first == "pull", w == "both" { return .bits8 }; fail("--weights takes 8bit or 4bit") }() } }()
 
 func model() -> URL {

@@ -4,7 +4,7 @@
 #
 # Runs one benchmark through Harbor against `dory serve`, and keeps the job in benchmarks/harbor/jobs/NAME.
 #
-#     dory serve                                  in another terminal
+#     dory serve --think-limit 8192               in another terminal, for configurations with 10,240 tokens per answer; without the option for those with 34,816
 #     benchmarks/harbor/run.sh humanevalfix       a name from configs/; further words go to `harbor run`, for example -l 5 for five tasks
 #
 # Needs Docker and Harbor 0.31.0 (`uv tool install harbor==0.31.0`).

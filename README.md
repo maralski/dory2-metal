@@ -154,7 +154,7 @@ The texts for 1 to 3 loops and for 4 loops differ, so compare within a column.
 Long prompts make no difference: after a prompt of 9,784 tokens, the 8-bit version with 4 loops has the same first choice as the exact model in 98.3 % of the
 6,730 positions of four answers, and a loss of 0.554 against 0.556.
 
-[BENCHMARKS.md](BENCHMARKS.md) shows how well the model does on public benchmarks when dory2-metal runs it: with 4 loops it repairs 144 of the 164 Python functions of HumanEvalFix.
+[BENCHMARKS.md](BENCHMARKS.md) shows how well the model does on public benchmarks when dory2-metal runs it: with 4 loops it repairs 152 of the 164 Python functions of HumanEvalFix and solves 55 of the 60 AIME problems of 2024 and 2025.
 
 ## Tested with agents
 

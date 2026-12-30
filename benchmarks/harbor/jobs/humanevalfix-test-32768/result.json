@@ -1,0 +1,58 @@
+{
+    "schema_version": 1,
+    "id": "ae97368f-acd3-4a43-8df1-c0efba3c8c03",
+    "started_at": "2026-12-30T22:33:14.319278",
+    "updated_at": "2026-12-31T06:55:22.284669",
+    "finished_at": "2026-12-31T06:55:22.284669",
+    "n_total_trials": 17,
+    "stats": {
+        "n_completed_trials": 17,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "direct__dory2-4b-k4__bigcode/humanevalfix": {
+                "n_trials": 17,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "mean": 0.8823529411764706
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "1.0": [
+                            "python-154__tgHTEFy",
+                            "python-140__L4XFpp2",
+                            "python-147__srDktnX",
+                            "python-108__EcCYr5R",
+                            "python-132__YSHVTRb",
+                            "python-145__7vpU9f4",
+                            "python-93__vsZtfrP",
+                            "python-10__EcjX9vM",
+                            "python-109__LBcSLn3",
+                            "python-33__M7qDG7p",
+                            "python-127__Tr3wmQD",
+                            "python-122__iYvwELa",
+                            "python-80__hpP6nHw",
+                            "python-158__4yo4TFT",
+                            "python-119__kmprzCB"
+                        ],
+                        "0.0": [
+                            "python-142__7hSyUYv",
+                            "python-1__Dtjhchi"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": 9276,
+        "n_cache_tokens": null,
+        "n_output_tokens": 333611,
+        "cost_usd": null
+    }
+}

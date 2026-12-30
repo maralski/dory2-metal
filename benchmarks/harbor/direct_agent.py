@@ -56,8 +56,8 @@ def extract(answer: str, file: str) -> str:
 
 
 def tests(instruction: str) -> str:
-    """The tests of a HumanEvalFix task."""
-    return instruction[instruction.index("def check("):instruction.index("IMPORTANT: You should ONLY")].strip() + "\n"
+    """The tests of a HumanEvalFix task. They start at the left margin: python-119 has another `check` inside the function to repair."""
+    return instruction[instruction.index("\ndef check("):instruction.index("IMPORTANT: You should ONLY")].strip() + "\n"
 
 
 class DirectAgent(BaseAgent):
@@ -72,7 +72,7 @@ class DirectAgent(BaseAgent):
 
     @override
     def version(self) -> str:
-        return "1.1.0"
+        return "1.1.1"
 
     @override
     async def setup(self, environment: BaseEnvironment) -> None:

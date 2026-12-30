@@ -1,0 +1,17 @@
+# Does a higher limit on reasoning help with code? For a server started with `dory serve --think-limit 32768`.
+# The 17 tasks of HumanEvalFix whose reasoning reached the limit of 8,192 tokens in jobs/humanevalfix.
+datasets:
+  - name: bigcode/humanevalfix
+    ref: sha256:f3188245370b2ea142c6442591299c955202cfdf822371b4c6e9e5baf7dafe32
+    task_names: [bigcode/python-1, bigcode/python-10, bigcode/python-33, bigcode/python-80, bigcode/python-93, bigcode/python-108, bigcode/python-109, bigcode/python-119, bigcode/python-122, bigcode/python-127, bigcode/python-132, bigcode/python-140, bigcode/python-142, bigcode/python-145, bigcode/python-147, bigcode/python-154, bigcode/python-158]
+agents:
+  - import_path: direct_agent:DirectAgent
+    model_name: dory2-4b-k4
+    n_concurrent: 1             # the server answers one request at a time
+    kwargs:
+      max_tokens: 34816         # reasoning included; the server keeps 1,024 of them for the answer
+      temperature: 1.0          # the model card's recommendation, as is top_p
+      top_p: 0.95
+      seed: 0
+agent_timeout_multiplier: 5     # 50 minutes instead of the task's 10: so much reasoning can take longer than that
+n_concurrent_trials: 3          # containers are built and answers checked while the model works on the next task

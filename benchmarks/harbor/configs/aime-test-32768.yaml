@@ -1,0 +1,16 @@
+# Does a higher limit on reasoning help with hard maths? For a server started with `dory serve --think-limit 32768`.
+# The 24 problems of AIME whose reasoning reached the limit of 8,192 tokens in jobs/aime.
+datasets:
+  - name: aime/aime
+    ref: sha256:534167df6e50234cdc0aa9c40a7dc6a60f27aeffc18ac981577f5e3272da3589
+    task_names: [aime/61, aime/62, aime/63, aime/65, aime/66, aime/73, aime/74, aime/78, aime/81, aime/85, aime/88, aime/89, aime/i-9, aime/i-10, aime/i-11, aime/i-12, aime/i-13, aime/i-14, aime/i-15, aime/ii-3, aime/ii-5, aime/ii-13, aime/ii-14, aime/ii-15]
+agents:
+  - import_path: direct_agent:DirectAgent
+    model_name: dory2-4b-k4
+    n_concurrent: 1             # the server answers one request at a time
+    kwargs:
+      max_tokens: 34816         # reasoning included; the server keeps 1,024 of them for the answer
+      temperature: 1.0          # the model card's recommendation, as is top_p
+      top_p: 0.95
+      seed: 0
+n_concurrent_trials: 3          # containers are built and answers checked while the model works on the next task

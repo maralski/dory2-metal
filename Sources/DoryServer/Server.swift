@@ -23,7 +23,7 @@ public final class DoryServer: Sendable {
         /// Web pages from these addresses may use the server, besides those on this Mac. `*` stands for all.
         public var origins: [String] = []
         /// Longest reasoning in tokens, for all requests; a request can ask for less. Nil sets no limit.
-        public var mostReasoning: Int? = 8192
+        public var mostReasoning: Int? = 32_768
         /// Reasons also where a request allows few tokens and does not mention reasoning. Otherwise the model answers such a request at once.
         public var reasonsInShortAnswers = false
         /// Keeps the reasoning short where a request does not say how much it wants.

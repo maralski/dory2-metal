@@ -32,7 +32,7 @@ half-way does more harm than good, and a program that asks for a title in 12 tok
 `dory serve --think-limit N` lets the model reason in such short answers, too, for at most N tokens and never more than half of what the request allows. That takes longer, but it is more careful where the answer comes first and the
 explanation after it.
 
-Now and then the model goes round in circles instead of answering, at worst until the context is full, so the server makes it answer after 8192 tokens of reasoning. `--think-limit N` changes that number, too, and 0 removes the limit. A request can ask for less with `thinking.budget_tokens` (Anthropic), `thinking_budget`, `thinking_budget_tokens` or `reasoning.max_tokens`.
+Now and then the model goes round in circles instead of answering, at worst until the context is full, so the server makes it answer after 32,768 tokens of reasoning, about ten minutes on an M3 Max. `--think-limit N` changes that number, too, and 0 removes the limit. A request can ask for less with `thinking.budget_tokens` (Anthropic), `thinking_budget`, `thinking_budget_tokens` or `reasoning.max_tokens`.
 
 ## OpenAI
 
