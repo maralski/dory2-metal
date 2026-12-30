@@ -128,12 +128,13 @@ struct ModelTests {
         var r = brief([Message(.system, "You know all about the \(topic)."), Message(.user, long + "Is it colder in Oslo or in Rome?")] + call("Oslo") + call("Rome")); r.briefly = briefly; return r
     }
     /// Asks the engine directly, with one loop, and returns the prompt, too.
-    func direct(_ r: Assistant.Request, reuse: Bool = true) async throws -> (prompt: [Int], answer: Answer) {
-        let dory = try await ModelTests.dory.get(), p = dory.tokens(of: r); return (p, try ModelTests.model.write(after: p, lasting: dory.lasting(r, p), limit: 12, loops: 1, sampling: greedy, guide: nil, reuse: reuse))
+    func direct(_ r: Assistant.Request, reuse: Bool = true, by m: Dory = ModelTests.model) async throws -> (prompt: [Int], answer: Answer) {
+        let dory = try await ModelTests.dory.get(), p = dory.tokens(of: r); return (p, try m.write(after: p, lasting: dory.lasting(r, p), limit: 12, loops: 1, sampling: greedy, guide: nil, reuse: reuse))
     }
     func after(_ r: Assistant.Request, _ said: String, _ q: String = "Why?") -> Assistant.Request { guard case .conversation(let talk) = r.input else { return r }; var n = r; n.input = .conversation(talk + [Message(.assistant, said), Message(.user, q)]); return n }
     /// How many conversations the engine keeps besides the current one
-    var kept: Int { (Mirror(reflecting: ModelTests.model).children.first { $0.label == "parked" }!.value as! [Any]).count }
+    var kept: Int { kept(by: ModelTests.model) }
+    func kept(by m: Dory) -> Int { (Mirror(reflecting: m).children.first { $0.label == "parked" }!.value as! [Any]).count }
 
     /// With short reasoning, and with normal reasoning that the program sends back, everything after the last question takes another form when there is a new one.
     @Test(arguments: [true, false]) func readsAheadWhatTheNextQuestionChanges(_ briefly: Bool) async throws {
@@ -157,12 +158,13 @@ struct ModelTests {
         }
     }
     /// Many programs ask for a title or for tags after an answer. That must not end the reading for the conversation itself, also when it had begun and little of the text is
-    /// there. The answer is short here. There is one conversation too many, so the shortest has to go, which is the third.
+    /// there. The answer is short here. There is one conversation too many, so the shortest has to go, which is the third. This needs a new engine: `reset` keeps the
+    /// conversations of other tests, and the longer ones of them would stay instead of these.
     @Test func readsAheadAfterAnotherConversation() async throws {
-        let dory = try await ModelTests.dory.get(), m = ModelTests.model, talk = agent("glacier"), then = after(talk, "Oslo."), ahead = dory.next(talk, after: "Oslo."), others = [("title", 14), ("tag", 14), ("summary", 8), ("news", 14)].map { agent("\($0) of the glacier", $1) }
-        try m.reset(); for o in others.dropLast() { _ = try await direct(o) }; _ = try await direct(talk); m.expect(ahead); var asked = 0; try m.readAhead { asked += 1; return asked < 3 }; _ = try await direct(others[3]); try m.readAhead { true }
-        #expect(dory.tokens(of: others[2]).count < ahead.count - 50); #expect(try await direct(then).answer.reused == ahead.count - 1); #expect(kept == 3)
-        for i in [0, 1, 3] { let p = dory.tokens(of: others[i]); #expect(try await direct(others[i]).answer.reused == p.count - 1) }
+        let dory = try await ModelTests.dory.get(), m = try Dory(model: ModelTests.folder.appendingPathComponent(ModelFile.name), loops: 1), talk = agent("glacier"), then = after(talk, "Oslo."), ahead = dory.next(talk, after: "Oslo."), others = [("title", 14), ("tag", 14), ("summary", 8), ("news", 14)].map { agent("\($0) of the glacier", $1) }
+        for o in others.dropLast() { _ = try await direct(o, by: m) }; _ = try await direct(talk, by: m); m.expect(ahead); var asked = 0; try m.readAhead { asked += 1; return asked < 3 }; _ = try await direct(others[3], by: m); try m.readAhead { true }
+        #expect(dory.tokens(of: others[2]).count < ahead.count - 50); #expect(try await direct(then, by: m).answer.reused == ahead.count - 1); #expect(kept(by: m) == 3)
+        for i in [0, 1, 3] { let p = dory.tokens(of: others[i]); #expect(try await direct(others[i], by: m).answer.reused == p.count - 1) }
     }
     @Test func readsNothingAheadThatNobodyNeeds() async throws {
         let dory = try await ModelTests.dory.get(), m = ModelTests.model, talk = agent("valley"), then = after(talk, "In Oslo, and by a lot."), small = brief([Message(.user, "Name one colour of the valley.")])

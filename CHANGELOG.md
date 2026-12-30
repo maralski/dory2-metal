@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-30)
 
 - Answers in the terminal look as they should: bold text, lists, tables, code, quotes, links and formulas instead of the marks of Markdown and LaTeX, also while they are being written. This goes for `dory chat` and for a single question. Files and
   pipes get what the model wrote, as before, and `--plain` keeps it in the terminal, too.
