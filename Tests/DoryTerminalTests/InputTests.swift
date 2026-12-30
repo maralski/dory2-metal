@@ -68,7 +68,9 @@ import Testing
     }
     /// Keys in any order leave the cursor where it can be seen, and undo leads back to the beginning.
     @Test func anyKeys() {
-        var g = Dice(5); let keys = "abc_def-jkntuwy".map { Key.control(String($0)) } + "bdfz".map { Key.alt(String($0)) } + [.up, .down, .left, .right, .home, .end, .backspace, .delete, .enter, .tab, .escape].flatMap { [Key($0), Key($0, alt: true), Key($0, shift: true)] } + ["a", "b ", " ", "漢", "🎉", "\u{301}", "long words here", "\\"].flatMap { [Key(.text($0)), Key(.text($0))] } + [Key(.pasted("x\ny z\r\n")), .control("r")]
+        var g = Dice(5), keys: [Key] = "abc_def-jkntuwy".map { Key.control(String($0)) }; keys += "bdfz".map { Key.alt(String($0)) }                             // in small steps: Swift 6.2 gives up on one long sum
+        let kinds: [Key.Kind] = [.up, .down, .left, .right, .home, .end, .backspace, .delete, .enter, .tab, .escape]; for k in kinds { keys += [Key(k), Key(k, alt: true), Key(k, shift: true)] }
+        for s in ["a", "b ", " ", "漢", "🎉", "\u{301}", "long words here", "\\"] { keys += [Key(.text(s)), Key(.text(s))] }; keys += [Key(.pasted("x\ny z\r\n")), Key.control("r")]
         for _ in 0..<300 {
             var e = Editor(history: ["one", "two\nlines", "漢字 and more words than fit"])
             for _ in 0..<60 {
