@@ -48,7 +48,7 @@ extension Assistant: Speaker {}
                 case .ask: ask()
                 case .stop: answer?.cancel(); number += 1                                                             // what still comes from it is of no use
                 case .copy(let s): Task.detached { send.yield(.copied(Chat.copy(s))) }
-                case .clear: Terminal.write("\u{1B}[2J\u{1B}[H"); screen.forget()
+                case .clear: Terminal.write(screen.clear())
                 case .sleep: Terminal.write(screen.show()); Terminal.restore(); asleep = true; kill(0, SIGTSTP); later(0.3, .awake)            // SIGCONT wakes it up. If nobody can do that, macOS does not let it sleep either
                 case .leave: return leave()
                 }

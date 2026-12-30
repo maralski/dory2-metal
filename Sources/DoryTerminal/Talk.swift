@@ -161,7 +161,7 @@ struct Talk {
     /// `opens`: it needs a value, which the menu offers next.
     private struct Choice { let text: String, about: String; var opens = false }
     private var choices: [Choice] {
-        [Choice(text: "/new", about: "start over; the model forgets this conversation"), Choice(text: "/copy", about: "copy the last answer, as Markdown"),
+        [Choice(text: "/new", about: "start over with a clear screen; the model forgets this conversation"), Choice(text: "/copy", about: "copy the last answer, as Markdown"),
          Choice(text: "/loops", about: "how often each word passes through the model (now \(loops))", opens: true), Choice(text: "/think", about: "how much the model reasons first (now \(thinking.rawValue))", opens: true),
          Choice(text: "/stats", about: stats ? "no longer show the speed after an answer" : "show the speed after every answer"), Choice(text: "/help", about: "commands and keys"), Choice(text: "/exit", about: "leave, as ctrl+d does")]
     }
@@ -179,7 +179,9 @@ struct Talk {
         let line = Line("❯ " + s, .dim).cut(width); if !value.isEmpty, choices.contains(where: { $0.text == name && !$0.opens }) || ["/clear", "/quit", "/bye"].contains(name) { tell(line, "\(name) stands alone. To ask about something that starts with it, put a word in front.", wrong: true); return [] }
         switch name {
         case "/exit", "/quit", "/bye": return [.leave]
-        case "/new", "/clear": waiting = []; let wishes = stop(); talk = settings.system.map { [Message(.system, $0)] } ?? []; used = 0; lastThoughts = ""; tell(line, "A new conversation. The model has forgotten the one before."); return wishes
+        case "/new", "/clear":
+            waiting = []; let wishes = stop(); talk = settings.system.map { [Message(.system, $0)] } ?? []; used = 0; lastThoughts = ""; lastAnswer = nil
+            out = []; begun = false; if weights != nil { head() }; note = "a new conversation; the model has forgotten the one before"; return wishes + [.clear]                    // the screen is as it was in the beginning, too
         case "/copy": if let a = talk.last(where: { $0.role == .assistant })?.text { return [.copy(a)] }; tell(line, "There is no answer yet.", wrong: true)
         case "/loops": if let n = Int(value), (1...4).contains(n) { loops = n; tell(line, "From the next answer on, with \(Talk.named(n)).") } else { tell(line, "It takes a number from 1 to 4, for example /loops 2.", wrong: true) }
         case "/think":

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (2026-12-30)
+
+- `/new` and `/clear` in `dory chat` clear the screen, too, and begin again with the lines that say what answers. Before, the old conversation stayed there, although the model had forgotten it. What has scrolled out of the window can still be found
+  above, as after Control-L.
+
 ## 0.2.0 (2026-12-30)
 
 - Answers in the terminal look as they should: bold text, lists, tables, code, quotes, links and formulas instead of the marks of Markdown and LaTeX, also while they are being written. This goes for `dory chat` and for a single question. Files and

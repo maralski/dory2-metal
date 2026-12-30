@@ -19,6 +19,8 @@ struct Screen {
     }
     /// Somebody else has written to the terminal: start again where the cursor is now.
     mutating func forget() { lines = []; at = (0, 0); cursor = nil; stale = false }
+    /// Wipes the window, to start again at its top. What has scrolled out of it before stays where it is.
+    mutating func clear() -> String { forget(); return "\u{1B}[2J\u{1B}[H" }
 
     /// Adds `said` to what stays, and puts `live` below it as the new lower end. Only what is different is written. Without a cursor, there is none to see.
     mutating func show(_ said: [Line] = [], _ live: [Line] = [], cursor to: (line: Int, column: Int)? = nil) -> String {

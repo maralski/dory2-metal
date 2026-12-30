@@ -29,6 +29,8 @@ struct Glass {
                 case "A": y = max(top, y - n); x = min(x, width - 1)
                 case "B": y = min(rows.count - 1, y + n); x = min(x, width - 1)
                 case "G": x = n - 1
+                case "J" where code == "2": rows = Array(repeating: Row(), count: y - top + 1); y -= top; top = 0          // from here on, it is only about what comes next
+                case "H": y = top; x = 0; while rows.count > y + 1, rows.last!.cells.isEmpty { rows.removeLast() }
                 case "J": rows.removeSubrange((y + 1)...); erase()
                 case "K": erase()
                 case "m": break
@@ -75,6 +77,7 @@ struct Glass {
             func line() -> Line { Line(String((0..<[0, 3, 10, 39, 40, 41, 50].randomElement(using: &g)!).map { _ in "abc def漢🎉-".randomElement(using: &g)! })).trimmingEnd() }
             for _ in 0..<20 {
                 if Int.random(in: 0..<4, using: &g) == 0 { let w = [20, 25, 39, 40, 41, 60].randomElement(using: &g)!, h = Int.random(in: 26...40, using: &g); glass.resize(w, h); s.resize(w, h) }
+                if Int.random(in: 0..<10, using: &g) == 0 { glass.feed(s.clear()); stays = [] }
                 let said = (0..<[0, 0, 1, 3].randomElement(using: &g)!).map { _ in line() }, live = (0..<Int.random(in: 1...5, using: &g)).map { _ in line() }, k = Int.random(in: 0..<live.count, using: &g)
                 glass.feed(s.show(said, live, cursor: (k, 0))); stays += said.map(\.string); var all = stays + live.map(\.string); while all.last == "" { all.removeLast() }
                 #expect(glass.lines == all); #expect(glass.cursor.line == stays.count + k); if glass.lines != all { return }

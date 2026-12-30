@@ -14,13 +14,13 @@ struct Stage {
     }
     mutating func resize(_ w: Int, _ h: Int) { glass.resize(w, h); screen.resize(w, h); talk.resize(w, h); draw() }
     /// What is drawn has to end up on the screen, and the lower end has to fit into the window.
-    private mutating func draw() {
-        let p = talk.picture(); glass.feed(screen.show(p.said, p.live, cursor: p.cursor)); stays += p.said; live = p.live
+    private mutating func draw(_ wishes: [Talk.Wish] = []) {
+        if wishes.contains(.clear) { glass.feed(screen.clear()); stays = [] }; let p = talk.picture(); glass.feed(screen.show(p.said, p.live, cursor: p.cursor)); stays += p.said; live = p.live
         #expect(live.reduce(0) { $0 + $1.rows(talk.width) } < max(2, talk.height)); #expect(live.indices.contains(p.cursor.line) && p.cursor.column < talk.width); #expect(glass.cursor == (stays.count + p.cursor.line, p.cursor.column))
         var all = (stays + live).map { $0.string.trimmingEnd() }; while all.last == "" { all.removeLast() }; #expect(glass.lines == all)
     }
-    @discardableResult mutating func play(_ events: Talk.Event...) -> [Talk.Wish] { events.flatMap { e in let w = talk.take(e); draw(); return w } }
-    @discardableResult mutating func press(_ keys: Key...) -> [Talk.Wish] { keys.flatMap { k in let w = talk.take(.key(k)); draw(); return w } }
+    @discardableResult mutating func play(_ events: Talk.Event...) -> [Talk.Wish] { events.flatMap { e in let w = talk.take(e); draw(w); return w } }
+    @discardableResult mutating func press(_ keys: Key...) -> [Talk.Wish] { keys.flatMap { k in let w = talk.take(.key(k)); draw(w); return w } }
     @discardableResult mutating func send(_ s: String) -> [Talk.Wish] { press(Key(.pasted(s)), Key(.enter)) }
     /// The end of an answer that took so many tokens.
     @discardableResult mutating func end(_ f: Assistant.Finish = .end, tokens: Int = 61, prompt: Int = 1234, reused: Int = 0) -> [Talk.Wish] {
@@ -69,12 +69,20 @@ struct Stage {
     @Test func commands() {
         var s = Stage(); #expect(s.send("/copy") == []); #expect(s.above == ["❯ /copy", "  There is no answer yet."]); s.send("one"); s.answer("A **b**"); #expect(s.send("/copy") == [.copy("A **b**")]); s.play(.copied(true)); #expect(s.above.last == "  The last answer is in the clipboard, as Markdown.")
         s.send("/stats"); #expect(s.above.suffix(3) == ["❯ /stats", "  The speed is shown after every answer.", "  61 tokens at 30/s · 1,234 read in 0.50 s · 4 loops · 4-bit weights"]); s.send("/stats"); #expect(s.above.last == "  The speed is no longer shown.")
-        s.send("/new"); #expect(s.above.last == "  A new conversation. The model has forgotten the one before."); s.send("/usr/bin is what?"); #expect(s.conversation.map(\.text) == ["/usr/bin is what?"]); s.end()
+        s.send("/new"); s.send("/usr/bin is what?"); #expect(s.conversation.map(\.text) == ["/usr/bin is what?"]); s.end()
         for (q, a) in [("/loops 5", "  It takes a number from 1 to 4, for example /loops 2."), ("/loops", "  It takes a number from 1 to 4, for example /loops 2."), ("/think hard", "  It takes normal, short or off, for example /think short."), ("/nothing", "  There is no /nothing. /help lists what there is."), ("/new one", "  front.")] { s.press(Key(.pasted(q)), Key(.escape), Key(.enter)); #expect(s.above.last == a) }
         s.send("/help"); #expect(s.above.contains("  /copy    copy the last answer, as Markdown") && s.above.last == "  ctrl+z                back to the shell; fg returns"); #expect(s.press(.control("l")) == [.clear]); #expect(s.press(.control("z")) == [.sleep])
         for q in ["/exit", "/quit", "/bye", "exit", "quit"] { #expect(s.send(q) == [.leave]) }
-        s.send("two"); s.play(.piece(.text("Now"))); s.send("/loops 2"); #expect(s.below.last!.hasPrefix("  From the next answer on, with 2 loops.")); #expect(s.above.suffix(3) == ["◉ Now", "", "◜ Answering… (0 s · 1 token · esc to stop)"]); #expect(s.send("/new") == [.stop]); #expect(s.above.last == "  A new conversation. The model has forgotten the one before.")
-        var t = Stage { $0.system = "Be kind." }; t.send("a"); t.answer("b"); t.send("/clear"); t.send("c"); #expect(t.conversation == [Message(.system, "Be kind."), Message(.user, "c")])
+        s.send("two"); s.play(.piece(.text("Now"))); s.send("/loops 2"); #expect(s.below.last!.hasPrefix("  From the next answer on, with 2 loops.")); #expect(s.above.suffix(3) == ["◉ Now", "", "◜ Answering… (0 s · 1 token · esc to stop)"])
+    }
+    /// The screen is as it was in the beginning, and the model knows nothing of what was there.
+    @Test(arguments: ["/new", "/clear"]) func startingOver(_ command: String) {
+        var s = Stage(80, 14) { $0.system = "Be kind." }; let start = s.glass.lines, any = Key(.left); s.send("one"); s.answer("Two:\n\n" + (3...20).map { "- \($0)\n" }.joined(), reasoning: "Hmm"); s.send("/help")
+        #expect(s.send(command) == [.clear]); #expect(s.glass.lines.dropLast() == start.dropLast()); #expect(s.below.last == "  a new conversation; the model has forgotten the one before"); s.press(any); #expect(s.glass.lines == start)
+        s.press(.control("o"), .control("o")); #expect(s.above == []); s.send("/stats"); #expect(s.above == ["❯ /stats", "  The speed is shown after every answer."]); s.send("/copy"); #expect(s.above.last == "  There is no answer yet.")             // nothing of the old answer comes back
+        s.send("two"); #expect(s.conversation == [Message(.system, "Be kind."), Message(.user, "two")]); s.play(.piece(.text("Now"))); s.send("three"); #expect(s.send(command) == [.stop, .clear]); s.play(.piece(.text("late"))); s.press(any); #expect(s.glass.lines == start)
+        s.send("/loops 2"); s.send(command); #expect(s.head.count == 3 && s.head[1].contains(" · 2 loops · ")); #expect(s.above == [])
+        var early = Stage(weights: nil); let empty = early.glass.lines; early.send("one"); #expect(early.send(command) == [.clear]); early.press(any); #expect(early.glass.lines == empty); #expect(early.play(.loaded(.bits4, context: 1000)) == []); #expect(early.head.count == 3 && early.above == [])
     }
     @Test func theMenu() {
         var s = Stage(); s.press(Key(.text("/"))); #expect(s.below.count == 8 && s.below[1].hasPrefix("  /new") && s.below[7].hasPrefix("  /exit")); s.press(Key(.text("t"))); #expect(s.below == ["❯ /t", "  /think   how much the model reasons first (now normal)"])
@@ -94,7 +102,7 @@ struct Stage {
     }
     @Test func limits() {
         var s = Stage(); s.send("one"); s.play(.piece(.text("A"))); s.end(.limit, tokens: 50, prompt: 10); #expect(s.above.last == "  The answer ends here, after 50 tokens: that is the limit from --max-tokens."); s.send("two"); s.play(.piece(.text("B"))); s.end(.limit, tokens: 100, prompt: 900)
-        #expect(s.above.suffix(2) == ["  The answer ends here, after 100 tokens: the conversation is full. /new", "  starts over."]); #expect(s.below.last!.hasPrefix("  conversation 100 % full · /new   ")); s.send("/new"); #expect(s.below.last!.hasPrefix("  ? for keys"))
+        #expect(s.above.suffix(2) == ["  The answer ends here, after 100 tokens: the conversation is full. /new", "  starts over."]); #expect(s.below.last!.hasPrefix("  conversation 100 % full · /new   ")); s.send("/new"); s.press(Key(.left)); #expect(s.below.last!.hasPrefix("  ? for keys"))
         var data = Stage { $0.isData = true }; data.send("one"); data.answer("{\"a\": \"**b**\"}"); #expect(data.above.last == "◉ {\"a\": \"**b**\"}")
     }
     /// Text of others cannot do anything to the terminal, wherever it is shown.
@@ -108,7 +116,8 @@ struct Stage {
         let keys = [Key(.enter), Key(.escape), Key(.up), Key(.down), Key(.tab), Key(.left), Key(.backspace), Key(.pasted("two\nlines")), Key(.text("/")), Key(.text("/loops 2")), Key(.text("?")), Key(.text("hi 漢")), Key(.text("a longer question about something that matters"))] + ["c", "d", "l", "o", "r", "u", "w", "y", "a"].map { Key.control($0) }
         for round in 0..<60 {
             let low = round % 3 == 0, sizes = low ? [(40, 9), (40, 9)] : [(100, 60), (61, 60), (40, 60), (24, 60)]; let (w, h) = sizes.randomElement(using: &g)!; var s = Stage(w, low ? Int.random(in: 4...10, using: &g) : h, weights: .bits8) { $0.stats = true }
-            for _ in 0..<80 {
+            for step in 0..<80 {
+                if step == 40 { s.press(.control("u"), Key(.pasted("/new")), Key(.enter)) }
                 switch Int.random(in: 0..<10, using: &g) {
                 case 0..<5: s.press(keys.randomElement(using: &g)!)
                 case 5: s.play(.piece(.reasoning(pieces.randomElement(using: &g)!)))

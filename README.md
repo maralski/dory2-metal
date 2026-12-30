@@ -55,7 +55,7 @@ dory chat --weights 4bit --brief --stats
 ```
 
 ```
-  ╭───╮    dory2-metal 0.2.0
+  ╭───╮    dory2-metal 0.2.1
 ──┤ ◉ ├──  Dory2.0-4B · 4-bit weights · 4 loops · short reasoning
   ╰───╯    ~/.dory2/dory2-4b-4bit
 
@@ -75,7 +75,7 @@ Bold text, lists, tables, code and formulas look as they should, also while they
 that were really loaded, not the ones that were asked for, the number of loops, and how much the model reasons. `--stats` adds the last line.
 
 - **Keys.** The input knows the keys of a shell: Control-A, E, W, U, K, Y and R, words with Alt, earlier questions with the arrow up. `?` lists them. A `\` before Enter starts a new line, and so does Shift-Enter if the terminal passes it on.
-- **Commands.** `/` lists them: `/new` starts over, `/copy` copies the last answer, `/loops 2` and `/think short` change how the next one is made, `/stats` shows the speed.
+- **Commands.** `/` lists them: `/new` starts over with a clear screen, `/copy` copies the last answer, `/loops 2` and `/think short` change how the next one is made, `/stats` shows the speed.
 - **While it answers,** you can type the next question, which waits for its turn. Esc stops the answer. Control-O shows all of the reasoning, not only its last lines.
 
 Your questions are kept in `~/.dory2/history`, on this Mac only, in a file that other users cannot read. One that begins with a space is not kept. Through a pipe, or with `--plain`, the chat is mere text.
