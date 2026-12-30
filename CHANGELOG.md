@@ -18,6 +18,8 @@
 - `dory serve` and `dory chat` get ready for the next question while nobody asks anything. A new question changes how the turn before it is written down, so the last answer has to be read again, and after tool calls often everything that the tools
   returned. That now starts a second after the answer, not when the question comes, and a request that comes earlier interrupts it. After tool calls with 4,600 tokens of results, the first word of the next answer came after 1 s instead of 19 s with
   4 loops, as there was enough time in between. The price: a program that sends the same prompt with tool results again, for another answer, has to wait until they are read once more. In the Swift package it is `Assistant.Request.goesOn`, off by default.
+- `brew upgrade` offers new versions to everybody now. A Homebrew from before August 2026 (older than 6.0.14) took the 64 of "arm64" in the file name for the version. No version since was higher than 64, so those who installed with it were
+  never offered an update. If `brew list --versions dory2-metal` shows `64`, run `brew update` and then `brew upgrade dory2-metal` once: that replaces "64" with the current version, and from then on updates come as usual.
 
 ## 0.1.9 (2026-12-27)
 

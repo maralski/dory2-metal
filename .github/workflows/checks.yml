@@ -11,6 +11,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: Version in the formula                                # without it, some would never be offered an update: see the comments there
+        run: |
+          version=$(sed -n 's/^  version "\([^"]*\)".*/\1/p' Formula/dory2-metal.rb)
+          grep -qF "/releases/download/v$version/dory2-metal-$version-" Formula/dory2-metal.rb && grep -q '^  version_scheme [1-9]' Formula/dory2-metal.rb && exit 0
+          echo '::error file=Formula/dory2-metal.rb::"version" must be the version in "url", and "version_scheme" must stay.'; exit 1
       - run: /home/linuxbrew/.linuxbrew/bin/brew install --quiet actionlint lychee && echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
       - name: Workflows
         run: actionlint
