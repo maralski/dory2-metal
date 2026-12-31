@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `dory launch pi` starts a coding agent that works with the model on this Mac, in the current folder, with a server that ends together with it. It knows opencode, pi, Claude Code, Codex, goose, Qwen Code, aider, Claw and mini-swe-agent, and
+  `dory launch` says which of them are installed. The agent's own settings are not changed. What stands after the name goes to the agent, and options for the model stand before it, as in `dory launch --brief codex exec "Fix the failing test"`. `--show` prints
+  the command and the settings instead, to use by hand. [More about it](README.md#use-it-with-a-coding-agent).
+- `dory serve` and `dory launch` take `--temperature` and `--top-p`, for programs that do not set them, such as pi. Before, `dory serve` accepted both without any effect. In the Swift package they are `DoryServer.Settings.temperature` and `topP`.
 - The model may reason for up to 32,768 tokens before it has to answer, not 8,192. In [the benchmarks](BENCHMARKS.md#reasoning-limit), 41 of 224 tasks had reached the old limit. With the new one the reasoning ends by itself in 39 of them, and 35 answers are
   right instead of 19. Where it ends within 8,192 tokens, nothing changes. Reasoning that goes round in circles now takes about ten minutes on an M3 Max before the model answers, not two or three. `--think-limit 8192` brings the old limit back, for
   `dory` and for `dory serve`. In the Swift package it is `DoryServer.Settings.mostReasoning`.

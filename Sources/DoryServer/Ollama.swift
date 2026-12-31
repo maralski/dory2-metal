@@ -10,7 +10,7 @@ extension API {
 
     private func settings(_ r: inout Assistant.Request, _ x: JSON) throws {
         let o = Fields(x.given("options") ?? [:]), f = Fields(x); r.loops = try o.int("loops", 1...4) ?? (try loops(try f.string("model")))
-        var s = Sampling(); s.temperature = try o.double("temperature", 0...10) ?? s.temperature; s.topP = try o.double("top_p", 0...1) ?? s.topP; s.topK = max(0, try o.int("top_k", -1...Int.max) ?? 0); s.minP = try o.double("min_p", 0...1) ?? 0
+        var s = Sampling(); s.temperature = try o.double("temperature", 0...10) ?? settings.temperature; s.topP = try o.double("top_p", 0...1) ?? settings.topP; s.topK = max(0, try o.int("top_k", -1...Int.max) ?? 0); s.minP = try o.double("min_p", 0...1) ?? 0
         s.presencePenalty = try o.double("presence_penalty", -2...2) ?? 0; s.frequencyPenalty = try o.double("frequency_penalty", -2...2) ?? 0; s.repeatPenalty = try o.double("repeat_penalty", 0.01...10) ?? 1; s.seed = try API.seed(o); r.sampling = s
         r.stop = try o.strings("stop") ?? []; r.mostReasoning = settings.mostReasoning; r.limit = try o.int("num_predict", Int.min...Int.max).flatMap { $0 > 0 ? $0 : nil }
         if let t = x.given("think") { if let b = t.bool { r.think = b } else { try API.effort(&r, t.string ?? "?") } }; leaveOutReasoning(&r, x); keepShort(&r, x)
@@ -61,7 +61,7 @@ extension API {
     var ollamaRunning: JSON { ["models": [.object(entry(API.model) + [.init("size_vram", 4_040_410_880), .init("context_length", JSON(backend.context)), .init("expires_at", "2100-01-01T00:00:00Z")])]] }
     func ollamaShow(_ x: JSON) throws -> JSON {
         _ = try loops(x["model"]?.string ?? x["name"]?.string)
-        return ["license": "OpenMDW-1.1", "modelfile": "", "parameters": "temperature 1\ntop_p 0.95", "template": "{{ .Prompt }}", "details": API.details, "modified_at": .string(day), "capabilities": ["completion", "tools", "thinking"],
+        return ["license": "OpenMDW-1.1", "modelfile": "", "parameters": .string(String(format: "temperature %g\ntop_p %g", settings.temperature, settings.topP)), "template": "{{ .Prompt }}", "details": API.details, "modified_at": .string(day), "capabilities": ["completion", "tools", "thinking"],
                 "model_info": ["general.architecture": "dory2", "general.parameter_count": 4_116_202_816, "dory2.context_length": JSON(backend.context), "dory2.embedding_length": 3072, "dory2.block_count": 52]]
     }
 }

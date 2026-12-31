@@ -3,6 +3,9 @@
 Start the server with `dory serve`. Every setting below was tested with the version of the program named next to it, in a Linux container: each agent had to create a file with its own tools, without questions in between.
 Where a program insists on a key, `none` will do.
 
+For the coding agents from Codex to mini-swe-agent there is a shorter way: `dory launch pi` starts the agent and a server that ends with it, and changes no settings of the agent. `dory launch` lists them all, and `dory launch --show pi` prints
+what it does, to use by hand. It was tried on the Mac itself with pi 0.74.0, Codex 0.177.4 and Claude Code 2.1.356. For the others it takes the settings below, and a few more from their documentation or source, but was not tried with them yet.
+
 Some advice for agents:
 
 - Their system messages are long, and the first answer has to wait until the model has read it: 27,000 tokens in Claude Code take over a minute with 4 loops. After that it is remembered, and the next request starts at once.
@@ -11,6 +14,34 @@ Some advice for agents:
   `dory serve --context 131072`. A conversation of more than 65,536 tokens then takes 8 GB of memory, not 4, and it gets slower: at 72,000 tokens the model wrote 32 tokens per second with 4 loops on an M3 Max, about half as many as usual.
   On a Mac with less than 32 GB leave `--context` out and write 65536 instead of 131072. For pi, these limits were tested with version 0.74.0.
 - This is a model of 4 billion parameters. It does small, clear tasks well. Do not expect it to work through a large repository alone.
+
+## Without reasoning
+
+Reasoning helps with hard questions, and it takes most of the time. If a task already says exactly what to do, the agent can work without it:
+
+```bash
+dory launch --temperature 0 pi --thinking off
+```
+
+`--temperature 0` makes the model always take the likeliest word. Otherwise it draws one of the likely words, and without reasoning a slip stays in the code: one game did not start because of `let sorted Rivals`.
+
+This was measured with one task, the racing game in the [README](../README.md#use-it-with-a-coding-agent): pi got [the rules](mesa-sprint.md) and had to write the game. A script then played each game and checked 26 points, from the colours of the sky to the bends in the road.
+
+| Weights | Loops | Reasoning | Temperature | Perfect games | Tokens written |
+|---|---|---|---|---|---|
+| 8bit | 4 | none | 0 | 6 of 6 | 3,800 to 3,900 |
+| 8bit | 4 | none | 1 | 4 of 5 | 3,700 to 5,000 |
+| 8bit | 4 | short | 1 | 3 of 3 | 7,000 to 9,400 |
+| 8bit | 4 | normal | 1 | 2 of 2 | 18,000 to 19,600 |
+| 8bit | 3 | none | 0 | 0 of 3 | 3,800 to 4,400 |
+| 8bit | 2 | none | 0 | 0 of 3 | 2,200 to 3,800 |
+| 8bit | 1 | none | 0 | 0 of 2 | 4,000 to 96,500 |
+| 4bit | 4 | none | 0 | 3 of 3 | 3,600 |
+
+At temperature 0 a second try often gives the same program, letter for letter: the first row stands for 2 different programs.
+
+- **Stay with 4 loops.** With 3, the games were right, but the model misspelled the long path of its folder and put them somewhere else. With 2 or 1, no game was right.
+- **Leave nothing open in the rules.** Where an earlier version of them was vague, the model filled the gap differently each time, and some of the games did not work.
 
 ## Programs that know dory2-metal
 
@@ -44,11 +75,15 @@ wire_api = "responses"
 ANTHROPIC_BASE_URL=http://127.0.0.1:8427 ANTHROPIC_AUTH_TOKEN=none ANTHROPIC_MODEL=dory2-4b ANTHROPIC_DEFAULT_HAIKU_MODEL=dory2-4b-k1 CLAUDE_CODE_MAX_CONTEXT_TOKENS=65536 claude
 ```
 
+If `env` in `~/.claude/settings.json` sets one of these variables, its value counts, not the one from here, and your questions may go to another server. `dory launch claude` takes care of that.
+
 ## Claw (0.1.312)
 
 ```bash
 OPENAI_BASE_URL=http://127.0.0.1:8427/v1 claw --model dory2-4b --permission-mode workspace-write prompt "Find and fix the bug in stats.py"
 ```
+
+If Claw has a login or a key for Anthropic, write `local/dory2-4b`, as `dory launch claw` does. Otherwise it asks Anthropic for the model, according to its source.
 
 This one was tested on the Mac itself, where it repaired a small Python file in 39 seconds. [Claw's own guide](https://github.com/ultraworkers/claw-code/blob/main/docs/local-openai-compatible-providers.md#dory2-metal-apple-silicon) has a section on dory2-metal.
 
@@ -93,11 +128,13 @@ Start the server with `dory serve --context 131072`. `~/.pi/agent/models.json`, 
       "baseUrl": "http://127.0.0.1:8427/v1",
       "api": "openai-completions",
       "apiKey": "none",
-      "models": [{ "id": "dory2-4b", "reasoning": true, "contextWindow": 131072, "maxTokens": 32000 }]
+      "models": [{ "id": "dory2-4b", "reasoning": true, "thinkingLevelMap": { "off": "none" }, "contextWindow": 131072, "maxTokens": 32000 }]
     }
   }
 }
 ```
+
+`thinkingLevelMap` makes `--thinking off` work. Without it pi leaves the word out, and the model reasons as usual. (Tested with pi 0.74.0.)
 
 ## Qwen Code (0.31.1)
 

@@ -3,7 +3,7 @@
 NVIDIA's Nemotron-Labs **Dory2.0-4B**, a reasoning model of 4 billion parameters, on the GPU of a Mac. Written in Swift and Metal for this one model,
 with no dependencies beyond the Apple SDK: no Python, no MLX, no llama.cpp, no Core ML.
 
-- **`dory`**, a command-line program: ask, chat, or pipe text through it.
+- **`dory`**, a command-line program: ask, chat, pipe text through it, or [start a coding agent](#use-it-with-a-coding-agent) that works with the model.
 - **An API server** that speaks OpenAI (Chat Completions, Responses, Completions), Anthropic (Messages) and Ollama, with streaming, tool calls, reasoning and
   JSON Schema output. Programs that know one of them only need a different address.
 - **`DoryKit`**, a Swift package, to run the model inside an app.
@@ -79,6 +79,34 @@ that were really loaded, not the ones that were asked for, the number of loops, 
 - **While it answers,** you can type the next question, which waits for its turn. Esc stops the answer. Control-O shows all of the reasoning, not only its last lines.
 
 Your questions are kept in `~/.dory2/history`, on this Mac only, in a file that other users cannot read. One that begins with a space is not kept. Through a pipe, or with `--plain`, the chat is mere text.
+
+## Use it with a coding agent
+
+One command starts an agent that you have, in the folder where you are, with the model on this Mac:
+
+```bash
+dory launch pi
+```
+
+![In a terminal, pi reads the rules of a racing game and writes it with Dory2.0-4B. Then the game is played: a turquoise racing car overtakes others on a winding road through a desert at dusk](docs/mesa-sprint.webp)
+
+Here pi gets one sentence and [a page of rules](docs/mesa-sprint.md), and Dory2.0-4B writes a racing game with them. All 243 lines are the model's own. On an M3 Max they took 47 seconds, which pass ten times faster in the film. The race runs at its real speed.
+To try it, put the rules into an empty folder, start this there, and open `racer.html`. The arrow keys drive.
+
+```bash
+dory launch --temperature 0 pi --thinking off "Read mesa-sprint.md and write the game it describes."
+```
+
+How often this works, and with which settings, is in [docs/clients.md](docs/clients.md#without-reasoning).
+
+It knows [opencode](https://opencode.ai), [pi](https://pi.dev), [Claude Code](https://claude.com/product/claude-code) (`claude`), [Codex](https://developers.openai.com/codex), [goose](https://goose-docs.ai),
+[Qwen Code](https://github.com/QwenLM/qwen-code) (`qwen`), [aider](https://aider.chat), [Claw](https://github.com/ultraworkers/claw-code) and [mini-swe-agent](https://mini-swe-agent.com). `dory launch` lists them and says which are installed.
+
+- **Nothing to set up, and nothing changed.** The agent learns the address, the model and how long a conversation may be for this one run. Its own settings stay as they are, so without `dory` it works as before. The server ends together with the agent.
+- **What stands after the name goes to the agent,** as in `dory launch codex exec "Fix the failing test"`. Options for the model stand before it: `dory launch --weights 4bit --brief claude`.
+- **To do it by hand,** `dory launch --show pi` prints the command and the settings, and starts nothing. More about each agent is in [docs/clients.md](docs/clients.md).
+
+The model has 4 billion parameters, so give it small, clear tasks. [Tested with agents](#tested-with-agents) shows what it could repair.
 
 ## Use it from other programs
 

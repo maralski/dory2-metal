@@ -28,6 +28,8 @@ public final class DoryServer: Sendable {
         public var reasonsInShortAnswers = false
         /// Keeps the reasoning short where a request does not say how much it wants.
         public var briefly = false
+        /// How the next word is chosen where a request does not say. The defaults are the ones NVIDIA recommends.
+        public var temperature = Sampling().temperature, topP = Sampling().topP
         /// Longest silence while an answer is being made, in seconds. A request that waits longer, for example behind others, gets signs of life, as many programs give up after a minute or two.
         public var patience = 10.0
         /// Gets a line for every request.
@@ -166,7 +168,7 @@ struct API: Sendable {
     /// The settings that the OpenAI forms share. `loops` and NVIDIA's own `vllm_xargs.num_loops` choose the number of loops for one request.
     func common(_ r: inout Assistant.Request, _ x: JSON) throws {
         let f = Fields(x); r.loops = try f.int("loops", 1...4) ?? (try x.given("vllm_xargs").flatMap { try Fields($0).int("num_loops", 1...4) }) ?? (try loops(try f.string("model")))
-        var s = Sampling(); s.temperature = try f.double("temperature", 0...10) ?? s.temperature; s.topP = try f.double("top_p", 0...1) ?? s.topP
+        var s = Sampling(); s.temperature = try f.double("temperature", 0...10) ?? settings.temperature; s.topP = try f.double("top_p", 0...1) ?? settings.topP
         s.topK = max(0, try f.int("top_k", -1...Int.max) ?? 0); s.minP = try f.double("min_p", 0...1) ?? 0
         s.presencePenalty = try f.double("presence_penalty", -2...2) ?? 0; s.frequencyPenalty = try f.double("frequency_penalty", -2...2) ?? 0; s.repeatPenalty = try f.double("repetition_penalty", 0.01...10) ?? 1
         for b in x.given("logit_bias")?.object ?? [] { guard let id = Int(b.key), let v = b.value.double, abs(v) <= 100 else { throw APIError(.badRequest, "'logit_bias' maps token numbers to values from -100 to 100") }; s.bias[id] = v }

@@ -34,6 +34,11 @@ explanation after it.
 
 Now and then the model goes round in circles instead of answering, at worst until the context is full, so the server makes it answer after 32,768 tokens of reasoning, about ten minutes on an M3 Max. `--think-limit N` changes that number, too, and 0 removes the limit. A request can ask for less with `thinking.budget_tokens` (Anthropic), `thinking_budget`, `thinking_budget_tokens` or `reasoning.max_tokens`.
 
+## Temperature
+
+A request that names no `temperature` or `top_p` gets 1 and 0.95, as NVIDIA recommends. pi, for example, names none. `dory serve --temperature 0` and `--top-p` give such requests other values, and `dory launch` takes both options, too. With 0 the model always
+takes the likeliest word, which spares it slips in code [when it does not reason](clients.md#without-reasoning).
+
 ## OpenAI
 
 | | Supported | Refused with status 400 |

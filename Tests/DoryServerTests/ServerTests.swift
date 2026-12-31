@@ -132,6 +132,15 @@ final class Echo: Backend, @unchecked Sendable {
         let status = try await with(s) { try await get($0, path, method: "POST", ["Content-Type": "application/json"], body: body.compact).status }
         #expect(status == 200); #expect(echo.last.think); #expect(echo.last.mostReasoning == 500)
     }
+    /// `dory serve --temperature` and `--top-p` count for programs that say nothing about it, such as pi.
+    @Test(arguments: ["/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/messages", "/api/chat", "/api/generate"]) func samplesAsToldUnlessAskedOtherwise(_ path: String) async throws {
+        func ask(_ s: DoryServer.Settings, _ more: [JSON.Member] = []) async throws -> [Double] {
+            let body = JSON.object([.init("messages", user("hi")), .init("input", "hi"), .init("prompt", "hi"), .init("max_tokens", 50), .init("stream", false)] + more).compact
+            #expect(try await with(s) { try await get($0, path, method: "POST", ["Content-Type": "application/json"], body: body).status } == 200); return [echo.last.sampling.temperature, echo.last.sampling.topP]
+        }
+        var s = DoryServer.Settings(); #expect(try await ask(s) == [1, 0.95]); s.temperature = 0; s.topP = 0.5; let own: [JSON.Member] = [.init("temperature", 0.7), .init("top_p", 0.9)]
+        #expect(try await ask(s) == [0, 0.5]); #expect(try await ask(s, path.hasPrefix("/api") ? [.init("options", .object(own))] : own) == [0.7, 0.9])
+    }
     /// The model gets ready for the next question of every conversation.
     @Test(arguments: ["/v1/chat/completions", "/v1/responses", "/v1/messages", "/api/chat"]) func conversationsMayGoOn(_ path: String) async throws {
         for stream in [false, true] { #expect(try await post(path, ["messages": user("hi"), "input": "hi", "max_tokens": 50, "stream": .bool(stream)]).status == 200); #expect(echo.last.goesOn) }

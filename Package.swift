@@ -15,11 +15,13 @@ let package = Package(
         .target(name: "DoryKit"),
         .target(name: "DoryServer", dependencies: ["DoryKit"]),
         .target(name: "DoryTerminal", dependencies: ["DoryKit"]),         // the chat, and answers with bold text, lists and tables
-        .executableTarget(name: "dory", dependencies: ["DoryKit", "DoryServer", "DoryTerminal"]),
+        .target(name: "DoryAgents", dependencies: ["DoryKit"]),           // starts coding agents that use the model
+        .executableTarget(name: "dory", dependencies: ["DoryKit", "DoryServer", "DoryTerminal", "DoryAgents"]),
         .executableTarget(name: "dory-check", dependencies: ["DoryKit"]), // measures speed and accuracy of the engine
         .testTarget(name: "DoryKitTests", dependencies: ["DoryKit"], resources: [.copy("Fixtures")]),
         .testTarget(name: "DoryServerTests", dependencies: ["DoryServer"]),
         .testTarget(name: "DoryTerminalTests", dependencies: ["DoryTerminal"]),
+        .testTarget(name: "DoryAgentsTests", dependencies: ["DoryAgents", "DoryServer"]),
     ],
     swiftLanguageModes: [.v5]
 )

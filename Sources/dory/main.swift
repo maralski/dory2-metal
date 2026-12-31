@@ -1,5 +1,6 @@
 // Copyright 2026 Peter Marelas
 // SPDX-License-Identifier: Apache-2.0
+import DoryAgents
 import DoryKit
 import DoryServer
 import DoryTerminal
@@ -11,6 +12,7 @@ dory runs NVIDIA Nemotron-Labs Dory2.0-4B on the GPU of this Mac.
     dory pull                     download the model from Hugging Face (8.2 GB) and convert it (4 GB stay)
     dory "Why is the sky blue?"   answer a question; `-` stands for text from standard input
     dory chat                     have a conversation. `?` lists the keys, `/` the commands
+    dory launch AGENT             start a coding agent with the model: opencode, pi, claude, codex and others. `dory launch` lists them
     dory serve                    start an API server for programs that know OpenAI, Anthropic or Ollama
     dory bench                    measure the speed on this Mac
     dory info                     show what is installed
@@ -31,8 +33,8 @@ Answers
     --hide-thinking   do not show the reasoning (it goes to standard error, the answer to standard output)
     --system TEXT     instructions for the whole conversation
     --max-tokens N    longest answer, reasoning included. With less than 2048 the model answers at once, unless --brief or --think-limit is given
-    --temperature T   0 always takes the likeliest word (default 1)
-    --top-p P         choose among the likeliest words that together have this probability (default 0.95)
+    --temperature T   0 always takes the likeliest word (default 1). Also for `dory serve`, for programs that do not set it, such as pi
+    --top-p P         choose among the likeliest words that together have this probability (default 0.95). Also for `dory serve`
     --seed N          the same seed gives the same answer
     --schema FILE     answer with JSON that follows this JSON Schema; `json` allows any JSON object
     --plain           do not turn Markdown into bold text, lists and tables, and chat without an input line. This is always so for a file or a pipe
@@ -45,6 +47,14 @@ Server
     --alias NAME      a further name for the model, for programs with a fixed one; may be repeated
     --allow-origin O  let web pages from this address use the server; may be repeated
     --quiet           do not list the requests
+
+launch, for example `dory launch --loops 2 pi "Write tests for parser.py"`
+    What stands after the agent's name goes to the agent. Before it can stand the options under "Model", --brief, --think-limit, --temperature, --top-p,
+    --api-key and --quiet.
+    A conversation may have 131072 tokens here if the Mac has at least 32 GB of memory. The agent's own settings are not changed, and the server ends with
+    it. If one is running at port 8427 already, the agent uses that, unless there are options for the model.
+    --port N          use the server that is running at this port
+    --show            print the command and the settings, and start nothing
 
 pull
     --weights W       8bit, 4bit or both
@@ -63,12 +73,12 @@ func gb(_ n: Int) -> String { String(format: "%.1f GB", Double(n) / 1e9) }
 var words = Array(CommandLine.arguments.dropFirst()), plain: [String] = []
 nonisolated(unsafe) var given: [String: [String]] = [:]
 let withValue: Set = ["--loops", "--weights", "--model", "--context", "--system", "--max-tokens", "--think-limit", "--temperature", "--top-p", "--seed", "--schema", "--host", "--port", "--api-key", "--alias", "--allow-origin"]
-let without: Set = ["--small", "--no-think", "--brief", "--hide-thinking", "--stats", "--quiet", "--keep", "--plain", "--no-guess", "--help", "--version"]
+let without: Set = ["--small", "--no-think", "--brief", "--hide-thinking", "--stats", "--quiet", "--keep", "--plain", "--no-guess", "--show", "--help", "--version"]
 while !words.isEmpty {
     var w = words.removeFirst()
     if w == "--" { plain += words; break }
     if w == "-h" { w = "--help" }
-    guard w.hasPrefix("--") else { plain.append(w); continue }
+    guard w.hasPrefix("--") else { plain.append(w); if plain.count == 2, plain[0] == "launch" { plain += words; break }; continue }        // the rest is for the agent
     var value: String?; if let i = w.firstIndex(of: "=") { value = String(w[w.index(after: i)...]); w = String(w[..<i]) }
     if withValue.contains(w) { guard let v = value ?? (words.isEmpty ? nil : words.removeFirst()) else { fail("\(w) needs a value") }; given[w, default: []].append(v) }
     else if without.contains(w), value == nil { given[w] = [""] } else { fail("there is no \(w). See `dory --help`") }
@@ -89,7 +99,7 @@ func model() -> URL {
     let folder = text("--model").map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Library.folder(weights)
     guard Library.isModel(folder) else { fail(text("--model") != nil ? "there is no model in \(folder.path)" : "the \(weights.rawValue) model is not here yet. Get it with `dory pull\(weights == .bits8 ? "" : " --weights \(weights.rawValue)")`") }; return folder
 }
-func load() async throws -> Assistant { try await Assistant(folder: model(), loops: loops, context: context, small: has("--small")) }
+func load(_ room: Int = context) async throws -> Assistant { try await Assistant(folder: model(), loops: loops, context: room, small: has("--small")) }
 func request(_ talk: [Message], goesOn: Bool = false) -> Assistant.Request {
     var r = Assistant.Request(talk); r.goesOn = goesOn; r.think = !has("--no-think"); r.briefly = has("--brief"); r.limit = whole("--max-tokens", 1...Int.max); r.mostReasoning = thinkLimit; r.guess = !has("--no-guess")
     if let limit = r.limit, limit < Assistant.Request.roomToThink, !r.briefly, text("--think-limit") == nil { r.think = false }          // reasoning would use up most of so little room
@@ -154,9 +164,12 @@ func pull() async throws {
     let shown = Shown(); try await Library.install(missing, keep: has("--keep")) { shown.step($0) }; shown.end()
     say("Ready, in \(missing.map { Library.folder($0).path }.joined(separator: " and ")). Try: dory \"Why is the sky blue?\"")
 }
-func serve() async throws {
+func settings() -> DoryServer.Settings {
     var s = DoryServer.Settings(); s.host = text("--host") ?? s.host; s.port = UInt16(whole("--port", 0...65_535) ?? Int(s.port)); s.key = text("--api-key") ?? ProcessInfo.processInfo.environment["DORY_API_KEY"]; if s.key == "" { s.key = nil }
-    s.aliases = given["--alias"] ?? []; s.mostReasoning = thinkLimit; s.reasonsInShortAnswers = text("--think-limit") != nil; s.briefly = has("--brief"); s.origins = given["--allow-origin"] ?? []; if !has("--quiet") { s.log = { say($0) } }
+    s.aliases = given["--alias"] ?? []; s.mostReasoning = thinkLimit; s.reasonsInShortAnswers = text("--think-limit") != nil; s.briefly = has("--brief"); s.temperature = number("--temperature", 0...10) ?? s.temperature; s.topP = number("--top-p", 0...1) ?? s.topP; s.origins = given["--allow-origin"] ?? []; return s
+}
+func serve() async throws {
+    var s = settings(); if !has("--quiet") { s.log = { say($0) } }
     let dory = try await load(), server = try DoryServer(dory, s), port = try await server.start(), at = "http://\(s.host.contains(":") ? "[\(s.host)]" : s.host):\(port)"
     say("""
     Dory2.0-4B is ready at \(at), with \(loops) loop\(loops == 1 ? "" : "s")\(s.briefly ? " and short reasoning" : ""). Models: dory2-4b, and dory2-4b-k1 to dory2-4b-k4 for a fixed number of loops
@@ -166,6 +179,44 @@ func serve() async throws {
     """)
     if s.key == nil, !["127.0.0.1", "::1", "localhost"].contains(s.host) { say("Careful: everybody who can reach \(s.host) can use this server. --api-key asks for a key") }
     while true { try await Task.sleep(nanoseconds: 1_000_000_000_000) }
+}
+/// Starts a coding agent that uses the model, with a server that ends with it, or with the one that is running already. The first word is its name, the others are for the agent.
+func launch(_ words: [String]) async throws {
+    let files = openFiles(), variables = ProcessInfo.processInfo.environment, path = variables["PATH"]
+    guard let name = words.first else {
+        return print("""
+        Coding agents that `dory launch` can start with the model on this Mac:
+
+        \(Agent.list(path: path))
+
+        For example: dory launch pi "Write tests for parser.py"
+        What stands after the name goes to the agent, and options for dory stand before it. --show prints the command and the settings, and starts nothing.
+        """)
+    }
+    guard let agent = Agent(rawValue: name) else { fail("\(name) is not an agent that dory can start. `dory launch` lists them") }
+    let about = ["--loops", "--weights", "--model", "--context", "--small", "--brief", "--think-limit", "--temperature", "--top-p"], wanted = about.filter(has)
+    if let w = given.keys.filter({ !(about + ["--port", "--api-key", "--quiet", "--show"]).contains($0) }).min() { fail("\(w) has no effect on `dory launch`. Options for \(agent.name) stand after `\(agent.rawValue)`") }
+    var s = settings(); let theirs = Array(words.dropFirst()), place = "http://127.0.0.1:\(s.port)", room = has("--context") ? context : ProcessInfo.processInfo.physicalMemory >= 32 << 30 ? 131_072 : 65_536
+    var running: RunningServer?; if has("--port") { running = try await .find(place, key: s.key) } else if wanted.isEmpty { running = try? await .find(place, key: s.key) }
+    if running != nil, let w = wanted.first { fail("\(w) cannot change the server that is running at \(place)") }
+    if has("--show") {
+        let options = wanted.flatMap { w in [w] + given[w]!.suffix(1).filter { !$0.isEmpty } } + (has("--context") || room == 65_536 ? [] : ["--context", String(room)]) + ["--port", "--api-key"].flatMap { w in has(w) ? [w, text(w)!] : [] }
+        print(running == nil ? "# This needs a server: \((["dory", "serve"] + options).map(Launch.quoted).joined(separator: " "))" : "# This uses the server that is running at \(place)")
+        let l = agent.launch(theirs, with: running ?? RunningServer(place, key: s.key, context: room), briefly: s.briefly, files: FileManager.default.temporaryDirectory) { o in agent.program(path: path).map { mentions($0, o) } ?? false }
+        return print(l.script(from: variables))
+    }
+    guard let program = agent.program(path: path) else { fail("\(agent.name) is not installed. \(agent.page) says how to do that") }
+    if running == nil, has("--port") { fail("there is no dory server at \(place). `dory serve --port \(s.port)` starts one") }
+    var own: DoryServer?
+    if running == nil { s.port = 0; own = try DoryServer(try await load(room), s); running = RunningServer("http://127.0.0.1:\(try await own!.start())", key: s.key, context: room) }
+    if !has("--quiet") { say(own == nil ? "\(agent.name) uses the server at \(place)" : "\(agent.name) uses Dory2.0-4B with \(loops) loop\(loops == 1 ? "" : "s")\(s.briefly ? " and short reasoning" : "")") }
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dory-\(getpid())", isDirectory: true), l = agent.launch(theirs, with: running!, briefly: s.briefly, files: folder) { mentions(program, $0) }
+    let status: Int32; do {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        if !l.files.isEmpty { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) }; for f in l.files { try Data(f.text.utf8).write(to: f.url) }
+        status = try await run(program, l.arguments, environment: l.environment(from: variables), files: files)
+    }
+    withExtendedLifetime(own) { _exit(status) }       // at once, although the model may be writing an answer that nobody waits for any more
 }
 func chat() async throws {
     let folder = model(), system = text("--system"); guard Chat.isPossible, !has("--plain") else { return try await plainChat() }
@@ -217,6 +268,7 @@ do {
     case nil: if isatty(0) == 1, isatty(1) == 1, given.isEmpty { print(help) } else if isatty(0) == 1 { fail("there is no question. See `dory --help`") } else { try await ask(["-"]) }
     case "pull" where plain.count == 1: try await pull()
     case "serve" where plain.count == 1: try await serve()
+    case "launch": try await launch(Array(plain.dropFirst()))
     case "chat" where plain.count == 1: try await chat()
     case "bench" where plain.count == 1: try await bench()
     case "info" where plain.count == 1: info()
