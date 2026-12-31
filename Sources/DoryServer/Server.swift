@@ -36,7 +36,7 @@ public final class DoryServer: Sendable {
         public var log: (@Sendable (String) -> Void)?
         public init() {}
     }
-    public static let version = "0.2.1"
+    public static let version = "0.3.0"
     private let http: HTTPServer
     public init(_ backend: Backend, _ settings: Settings = Settings()) throws { let api = API(backend, settings); http = try HTTPServer(host: settings.host, port: settings.port, patience: settings.patience) { try await api.handle($0, $1) } }
     /// Starts to listen, and returns the port.

@@ -55,7 +55,7 @@ dory chat --weights 4bit --brief --stats
 ```
 
 ```
-  ╭───╮    dory2-metal 0.2.1
+  ╭───╮    dory2-metal 0.3.0
 ──┤ ◉ ├──  Dory2.0-4B · 4-bit weights · 4 loops · short reasoning
   ╰───╯    ~/.dory2/dory2-4b-4bit
 

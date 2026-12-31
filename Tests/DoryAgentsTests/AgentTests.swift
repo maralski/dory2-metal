@@ -67,7 +67,10 @@ struct AgentTests {
     /// These say by themselves how much to reason, so the server would not keep it short. The others leave it to the server.
     @Test func reasonsBriefly() throws {
         let less: [Agent: [String]] = [.pi: ["--thinking", "low"], .claude: ["--effort", "low"], .codex: ["-c", "model_reasoning_effort=low"]]
-        for a in Agent.allCases { let usual = a.launch("x", with: open).arguments, brief = a.launch("x", with: open, briefly: true).arguments; #expect(brief == usual.dropLast() + (less[a] ?? []) + ["x"]) }
+        for a in Agent.allCases {
+            var expected = a.launch("x", with: open).arguments; #expect(expected.popLast() == "x"); expected += less[a] ?? []; expected.append("x")
+            #expect(a.launch("x", with: open, briefly: true).arguments == expected)
+        }
         #expect(try Agent.claude.launch(briefly: true).json()["env"]?["CLAUDE_CODE_EFFORT_LEVEL"] == "" && Agent.claude.launch().json()["env"]?["CLAUDE_CODE_EFFORT_LEVEL"] == nil)
     }
 

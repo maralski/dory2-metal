@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-31)
 
 - `dory launch pi` starts a coding agent that works with the model on this Mac, in the current folder, with a server that ends together with it. It knows opencode, pi, Claude Code, Codex, goose, Qwen Code, aider, Claw and mini-swe-agent, and
   `dory launch` says which of them are installed. The agent's own settings are not changed. What stands after the name goes to the agent, and options for the model stand before it, as in `dory launch --brief codex exec "Fix the failing test"`. `--show` prints
