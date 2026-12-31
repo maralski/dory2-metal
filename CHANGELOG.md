@@ -10,6 +10,12 @@
   the JSON text and reported a whole call, so an agent could write a file that ends in the middle without knowing it. Codex and Claude Code do not run such a call. pi up to version 0.80.3 does, whatever the server says, but not with `dory launch pi`.
   [More about it](docs/api.md#tool-calls).
 - In the Swift package, a call that the limit cuts off is announced with `calling`, but its `call` never comes, and the answer ends with `limit`, not with `calls`. A `Backend` of your own should do the same.
+- Tool calls have the form that the tool asks for, because words that would break it are ruled out while the model writes: only tools and parameters that exist, all that are required, and lists and objects as JSON that fits their schema. Before, the list of
+  changes that pi's `edit` takes was often broken; pi refused the call, and the model made the same mistake again. In 48 sessions with small editing tasks (12 different ones, without reasoning), pi refused 64 of 126 edits for their form before and 2 of 68 now.
+  34 files were right in the end, 25 before, after 220 turns instead of 375. In 78 single requests for two changes to public code, 39 answers were right, 17 before. The content can still be wrong: pi refused 14 of the 68 edits because the text to replace was
+  not in the file or two edits overlapped (5 of 126 before). Without a call, answers take as long as before; a call with a long list can take a little longer with 4 loops. [What is guaranteed, and what is not](docs/api.md#the-form-of-tool-calls).
+- In the lists and objects of a call, the server puts in most of what the model forgets: the backslash before a quote inside a text, the quote that ends a text, and the last brackets.
+- A list or an object that the tool's schema describes with a `$ref` next to `null`, as pydantic does for optional models, reaches the program as such. Before, it came as a string.
 - When the limit for reasoning strikes in the middle of a tool call, the call stays as the model writes it. Before, `dory` wrote "I have thought about this for long enough, so I will answer now." into it, and an agent could write a file with that sentence in it. This
   needs a call that the model begins before it has ended its reasoning, and that was only seen when it was provoked: in the first 1,100 tokens of 50 answers to requests like those of pi, Codex and Claude Code, the model never did it by itself. Such a call now ends the
   reasoning, and what follows it counts as the answer.

@@ -85,11 +85,11 @@ public final class Dory {
     }
 
     /// Reads 1 to 8, 32 or 128 tokens, of which 128 have to be sure. Returns the scores of what follows the last sure token or, with `all` (up to 8 tokens), of what follows each of them:
-    /// one row of `words` numbers per token. They are valid until the next call.
+    /// one row of `words` numbers per token. They are valid until the next call. With `all`, none has to be sure: after `keep(0)` the text is the same as before.
     public func read(_ ids: [Int], sure: Int? = nil, all: Bool = false) throws -> UnsafeBufferPointer<Float> { try read(ids, sure: sure ?? ids.count, all: all, score: true) }
     /// Without `score`, nothing is worked out about what follows, and what is returned means nothing.
     private func read(_ ids: [Int], sure: Int, all: Bool, score: Bool) throws -> UnsafeBufferPointer<Float> {
-        let T = ids.count; precondition((1...Dory.largestGuess).contains(T) || T == Dory.promptStep || (T == Dory.longStep && sure == T)); precondition((1...T).contains(sure) && (!all || T <= Dory.largestGuess))
+        let T = ids.count; precondition((1...Dory.largestGuess).contains(T) || T == Dory.promptStep || (T == Dory.longStep && sure == T)); precondition((all ? 0...T : 1...T).contains(sure) && (!all || T <= Dory.largestGuess))
         try run(ids, sure: sure, loops: loops, memory: used, from: used.map(\.tables), into: used.map(\.tables), seen: full.seen, again: full.seen - full.settled, rows: !score ? 0..<0 : all ? 0..<T : sure - 1..<sure)
         full.last = (T, sure); lastIDs = ids; return row(0, all ? T : 1)
     }

@@ -156,13 +156,13 @@ struct OutputParser {
         }
     }
 
-    /// Turns text into the kind of value the schema asks for. Text that does not fit stays text.
-    static func value(_ s: String, _ schema: JSON?) -> JSON {
+    /// Turns text into the kind of value the schema asks for. Text that does not fit stays text. `repair` is asked about JSON that is broken.
+    static func value(_ s: String, _ schema: JSON?, repair: (String) -> String? = { _ in nil }) -> JSON {
         let k = kinds(schema), t = s.trimmingCharacters(in: .whitespacesAndNewlines), low = t.lowercased()
         if k.contains("null"), ["null", "none"].contains(low) { return .null }
         if k.contains("boolean"), ["true", "false"].contains(low) { return .bool(low == "true") }
         if k.contains("integer") || k.contains("number"), let v = try? JSON(parsing: t), case .number = v { return v }
-        if k.contains("object") || k.contains("array") || (k.isEmpty && schema != nil && (t.hasPrefix("{") || t.hasPrefix("["))), let v = try? JSON(parsing: t) { switch v { case .object, .array: return v; default: break } }
+        if k.contains("object") || k.contains("array") || (k.isEmpty && schema != nil && (t.hasPrefix("{") || t.hasPrefix("["))), let v = (try? JSON(parsing: t)) ?? repair(s).flatMap({ try? JSON(parsing: $0) }) { switch v { case .object, .array: return v; default: break } }
         return .string(s)
     }
     /// Whether a value that begins like this stays text, whatever follows. Otherwise it has to be complete before `value` can tell what it is.
@@ -180,6 +180,7 @@ struct OutputParser {
         guard let x else { return [] }; var k: Set<String> = []
         if let t = x["type"] { if let one = t.string { k.insert(one) }; for one in t.array ?? [] { if let s = one.string { k.insert(s) } } }
         for n in ["anyOf", "oneOf", "allOf"] { for y in x[n]?.array ?? [] { k.formUnion(kinds(y)) } }
+        if x["$ref"] != nil { k.formUnion(["object", "array"]) }                                       // what it refers to is not known here; mostly an object
         if k.isEmpty { for e in x["enum"]?.array ?? [] { switch e { case .string: k.insert("string"); case .number: k.insert("number"); case .bool: k.insert("boolean"); default: break } } }
         return k
     }
@@ -249,7 +250,7 @@ struct CallReader {
         let t = String(repeating: "\n", count: max(0, breaks - n - (isNew ? 1 : 0))) + s; value += t; if isOut { JSON.escape(t, &json) }; breaks = 0; isNew = false
     }
     private mutating func finish() {
-        write("", without: 1); let x = OutputParser.value(value, schema); json += isOut ? "\"" : x.compact
+        write("", without: 1); let x = OutputParser.value(value, schema) { v in CallGuide.repaired(v, of: key!, in: tools.first { $0.name == name }) }; json += isOut ? "\"" : x.compact
         members.removeAll { $0.key == key }; members.append(.init(key!, x)); key = nil; end.held = ""
     }
 

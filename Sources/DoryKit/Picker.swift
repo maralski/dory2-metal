@@ -28,27 +28,40 @@ struct Picker {
     /// Picks the token for this position of the text, and says how likely it was. The random draw depends only on the seed, the position and
     /// the token. So a draft mostly picks the token that the full model picks, and guessing changes the text of a seed only from where
     /// rounding swaps two tokens that are almost equal.
-    func pick(_ scores: UnsafePointer<Float>, at position: Int) -> (token: Int, chance: Double) {
-        guard adjusts else { return choose(scores, position) }
+    /// `wrong`: a word that ends with a quote or a line break which turned out to be part of the text; see `Guide.doubts`.
+    mutating func pick(_ scores: UnsafePointer<Float>, at position: Int, insteadOf wrong: Int? = nil) -> (token: Int, chance: Double) {
+        guard adjusts else { return choose(scores, position, wrong) }
         var x = Array(UnsafeBufferPointer(start: scores, count: Dory.words)); let s = sampling
         for (id, n) in written {
             if s.repeatPenalty != 1 { x[id] = x[id] > 0 ? x[id] / Float(s.repeatPenalty) : x[id] * Float(s.repeatPenalty) }
             x[id] -= Float(s.presencePenalty + s.frequencyPenalty * Double(n))
         }
         for (id, b) in s.bias where x.indices.contains(id) { x[id] += Float(b) }
-        return choose(x, position)
+        return choose(x, position, wrong)
     }
-    private func choose(_ scores: UnsafePointer<Float>, _ position: Int) -> (token: Int, chance: Double) {
-        let temperature = sampling.temperature, heat = temperature == 0 ? 1 : temperature, part = 512                        // Accelerate, so that it is quick in debug builds too
+    /// Whether the word after this one has to show what it means, and whether the scores for that word say that it ends the text. If not, pick again with `insteadOf`.
+    func doubts(_ token: Int) -> Bool { guide?.doubts(token) ?? false }
+    func endsText(_ token: Int, before next: UnsafePointer<Float>) -> Bool { var top: Float = 0, at: vDSP_Length = 0; vDSP_maxvi(next, 1, &top, &at, vDSP_Length(Dory.words)); return guide?.endsText(token, before: Int(at)) ?? true }
+    private mutating func choose(_ scores: UnsafePointer<Float>, _ position: Int, _ wrong: Int?) -> (token: Int, chance: Double) {
+        let heat = sampling.temperature == 0 ? 1 : sampling.temperature, part = 512                        // Accelerate, so that it is quick in debug builds too
         let tops = (0..<Dory.words / part).map { i in var top: Float = 0; vDSP_maxv(scores + i * part, 1, &top, vDSP_Length(part)); return top }
         let limit = tops.max()! - Float(16 * heat); var found = Picker.likeliest(scores, tops, above: limit)    // everything below the limit holds less than a millionth each
         found.sort { $0.score > $1.score || $0.score == $1.score && $0.id < $1.id }; if found.count > 512 { found.removeLast(found.count - 512) }
-        if let guide, guide.active {
-            let all = found; found = all.filter { guide.allows($0.id) }
-            if found.isEmpty {                                                                    // nothing likely fits, so look at every token
-                var best = (id: Dory.ends.min()!, score: -Float.infinity); for id in 0..<Dory.words where scores[id] > best.score && guide.allows(id) { best = (id, scores[id]) }; found = [best]
+        if guide?.active == true {
+            if let wrong { guide!.instead = guide!.inside(wrong) } else if guide!.isOpen, guide!.instead.words.isEmpty {
+                var wanted = draw(found, position); let best = found[0].id                           // Chance does not decide what fits and whether a text is over. The likeliest word does.
+                if wanted.token != best, !guide!.allows(wanted.token) || guide!.isOver(wanted.token) != guide!.isOver(best) { wanted = draw([found[0]], position) }
+                let t = wanted.token; if guide!.endsEarly(t) { return guide!.bracket.map { ($0, 1) } ?? wanted }
+                if guide!.allows(t) || guide!.inText && guide!.doubts(t) { return wanted }; guide!.instead = guide!.meaning(of: t)
             }
+            if let owed = guide!.owed { return (owed, 1) }
+            found = found.filter { guide!.allows($0.id) }; if found.isEmpty { found = [guide!.best(scores)] }                         // nothing likely fits, so look at every token
         }
+        return draw(found, position)
+    }
+    /// Draws one of these tokens, the likeliest first.
+    private func draw(_ found: [(id: Int, score: Float)], _ position: Int) -> (token: Int, chance: Double) {
+        let temperature = sampling.temperature, heat = temperature == 0 ? 1 : temperature
         var p = found.map { exp((Double($0.score) - Double(found[0].score)) / heat) }, total = p.reduce(0, +)
         if temperature == 0 { return (found[0].id, p[0] / total) }
         if sampling.topK > 0, p.count > sampling.topK { p.removeLast(p.count - sampling.topK); total = p.reduce(0, +) }

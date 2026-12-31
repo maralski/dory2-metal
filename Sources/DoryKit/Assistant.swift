@@ -138,7 +138,7 @@ public actor Assistant {
     private nonisolated func prepare(_ r: Request) throws -> Prepared {
         let prompt = tokens(of: r); guard prompt.count < context else { throw DoryError.tooLong(tokens: prompt.count, limit: context) }
         if let k = r.loops, !(1...4).contains(k) { throw DoryError.text("the number of loops must be from 1 to 4, not \(k)") }
-        return Prepared(prompt: prompt, lasting: lasting(r, prompt), guide: try r.format.map { try Guide($0, tokenizer, thinking: r.reasons, calls: !r.tools.isEmpty) })
+        return Prepared(prompt: prompt, lasting: lasting(r, prompt), guide: try Guide(r.format, tokenizer, thinking: r.reasons, tools: r.isChat ? r.tools : [], call: r.isChat ? r.call : .free))
     }
     private func write(_ r: Request, _ ready: Prepared, _ out: AsyncThrowingStream<Output, Error>.Continuation) throws {
         try Task.checkCancellation(); let prompt = ready.prompt, guide = ready.guide, room = context - prompt.count, limit = max(1, min(r.limit ?? room, room)), chat = r.isChat, thinking = r.reasons
@@ -156,7 +156,7 @@ public actor Assistant {
             }
         }
         var ended = false; let interruption = Assistant.interruption(r, within: limit, tokenizer)
-        let a = try model.write(after: prompt, lasting: ready.lasting, limit: limit, loops: r.loops ?? loops, sampling: r.sampling, guide: r.call == .free ? guide : nil, interruption: interruption, guess: r.guess, draft: nil, reuse: true) { token in
+        let a = try model.write(after: prompt, lasting: ready.lasting, limit: limit, loops: r.loops ?? loops, sampling: r.sampling, guide: guide, interruption: interruption, guess: r.guess, draft: nil, reuse: true) { token in
             if Dory.ends.contains(token) { ended = true; return false }
             if chat { send(parser.add(token)) } else { let s = plain.add(token); if !s.isEmpty { send([.text(s)]) } }
             return found == nil && !Task.isCancelled

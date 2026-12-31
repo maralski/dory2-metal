@@ -92,7 +92,7 @@ private func readAtOnce(_ raw: String, _ tools: [Tool]) -> ToolCall? {
     // MARK: calls while they are being written
 
     /// Reads a call that comes in these parts: the JSON text that each part brought, the last one for the end, and the whole call. Finds out whether the pieces come in the right order.
-    private static func read(_ parts: [String], _ tools: [Tool]) -> (name: String?, json: [String], call: ToolCall?, text: String) {
+    static func read(_ parts: [String], _ tools: [Tool]) -> (name: String?, json: [String], call: ToolCall?, text: String) {
         var r = CallReader(tools), x = (name: String?.none, json: [String](), call: ToolCall?.none, text: ""), id: String?
         for (i, s) in (parts + [""]).enumerated() {
             x.json.append("")
@@ -248,27 +248,320 @@ private func readAtOnce(_ raw: String, _ tools: [Tool]) -> ToolCall? {
         var random = SystemRandomNumberGenerator()
         let y = (0..<Dory.words).map { _ in let x = -log(Float.random(in: 1e-6..<1, using: &random)) * spread; return step > 0 ? (x / step).rounded() * step : x }
         let best = y.indices.sorted { y[$0] > y[$1] || y[$0] == y[$1] && $0 < $1 }, limit = y[best[0]] - 16, count = best.prefix(512).filter { y[$0] > limit }.count
-        #expect(Picker(.greedy).pick(y, at: 0).token == best[0])
+        #expect(Picker(.greedy).once(y, at: 0).token == best[0])
         var last = Sampling(topP: 1); let total = best.prefix(count).reduce(0) { $0 + exp(Double(y[$1] - y[best[0]])) }
-        for seed in 0..<20 { last.seed = UInt64(seed); let (token, chance) = Picker(last).pick(y, at: 1); #expect(best.prefix(count).contains(token)); #expect(abs(chance - exp(Double(y[token] - y[best[0]])) / total) < 1e-9) }
+        for seed in 0..<20 { last.seed = UInt64(seed); let (token, chance) = Picker(last).once(y, at: 1); #expect(best.prefix(count).contains(token)); #expect(abs(chance - exp(Double(y[token] - y[best[0]])) / total) < 1e-9) }
     }
-    @Test func picksTheBestScoreWithoutRandomness() { #expect(Picker(.greedy).pick(scores([7: 0.2, 131_071: 0.5, 90_000: 0.3]), at: 3).token == 131_071) }
+    @Test func picksTheBestScoreWithoutRandomness() { #expect(Picker(.greedy).once(scores([7: 0.2, 131_071: 0.5, 90_000: 0.3]), at: 3).token == 131_071) }
     @Test func picksAsOftenAsTheScoresSay() {
         let y = scores([10: 0.6, 20: 0.3, 30: 0.06, 40: 0.04]), s = Picker(Sampling(seed: 5)); var n: [Int: Int] = [:]
-        for at in 0..<4000 { n[s.pick(y, at: at).token, default: 0] += 1 }
+        for at in 0..<4000 { n[s.once(y, at: at).token, default: 0] += 1 }
         #expect(n[40] == nil)                                             // the likeliest ones that reach 95 % together: 10, 20 and 30
         #expect(abs(Double(n[10]!) / 4000 - 0.625) < 0.03 && abs(Double(n[20]!) / 4000 - 0.3125) < 0.03 && abs(Double(n[30]!) / 4000 - 0.0625) < 0.015)
-        #expect(s.pick(y, at: 17).token == s.pick(y, at: 17).token)
+        #expect(s.once(y, at: 17).token == s.once(y, at: 17).token)
     }
     @Test func limitsAndPenaltiesCount() {
-        let y = scores([10: 0.6, 20: 0.3, 30: 0.1]); var top = Sampling(topP: 1); top.topK = 1; #expect((0..<50).allSatisfy { Picker(top).pick(y, at: $0).token == 10 })
-        var least = Sampling(topP: 1); least.minP = 0.4; #expect(Set((0..<200).map { Picker(least).pick(y, at: $0).token }) == [10, 20])
+        let y = scores([10: 0.6, 20: 0.3, 30: 0.1]); var top = Sampling(topP: 1); top.topK = 1; #expect((0..<50).allSatisfy { Picker(top).once(y, at: $0).token == 10 })
+        var least = Sampling(topP: 1); least.minP = 0.4; #expect(Set((0..<200).map { Picker(least).once(y, at: $0).token }) == [10, 20])
         var again = Sampling.greedy; again.frequencyPenalty = 0.5; var p = Picker(again); #expect(p.pick(y, at: 0).token == 10); p.wrote(10); #expect(p.pick(y, at: 1).token == 10); p.wrote(10); #expect(p.pick(y, at: 2).token == 20)
-        var push = Sampling.greedy; push.bias = [30: 5, 10: -100]; #expect(Picker(push).pick(y, at: 0).token == 30)
-        #expect(Picker(Sampling(topP: 0)).pick(y, at: 0).token == 10)
+        var push = Sampling.greedy; push.bias = [30: 5, 10: -100]; #expect(Picker(push).once(y, at: 0).token == 30)
+        #expect(Picker(Sampling(topP: 0)).once(y, at: 0).token == 10)
     }
     @Test func guessesWhatFollowedTheSameWords() {
         var g = Guesser(Array(1...40) + [5, 6, 7, 8, 9, 10], cost: Dory.callTime)
         #expect(g.propose() == [11, 12, 13, 14, 15, 16, 17]); g.learn(7, [11, 12, 13, 14, 15, 16, 17, 18]); #expect(g.propose().first == 19)
+    }
+}
+
+extension Picker {
+    /// A single pick that this picker does not remember
+    func once(_ scores: [Float], at position: Int, insteadOf wrong: Int? = nil) -> (token: Int, chance: Double) { var p = self; return p.pick(scores, at: position, insteadOf: wrong) }
+}
+
+/// What the model may write inside a function call
+@Suite struct GuideTests {
+    static let edit = Tool(name: "edit", parameters: ["type": "object", "properties": ["path": ["type": "string"], "edits": ["type": "array", "items":
+        ["type": "object", "properties": ["oldText": ["type": "string"], "newText": ["type": "string"]], "required": ["oldText", "newText"], "additionalProperties": false]]], "required": ["path", "edits"], "additionalProperties": false])
+    static let run = Tool(name: "run", parameters: ["type": "object", "properties": ["command": ["type": "string"], "timeout": ["type": "number"], "time": ["type": "number"]], "required": ["command"]])
+    /// What a guide lets through of a text, and whether the call may end there
+    private func follow(_ s: String, _ tools: [Tool] = [edit, run]) -> (passed: String, complete: Bool) {
+        var g = CallGuide(tools), passed: [UInt8] = []; for b in s.utf8 { if !g.allows([b]) { break }; g.add([b]); passed.append(b) }; return (String(decoding: passed, as: UTF8.self), g.complete)
+    }
+    private func call(_ name: String, _ parameters: (String, String)...) -> String { "\n<function=\(name)>\n" + parameters.map { "<parameter=\($0)>\n\($1)\n</parameter>\n" }.joined() + "</function>\n" }
+
+    @Test func letsRightCallsThrough() {
+        let edits = #"[{"oldText": "a \"b\" {[,", "newText": "\n\\d+"}, {"oldText":"</parameter>","newText":""}]"#
+        for c in [call("edit", ("path", "a.py"), ("edits", edits)), call("edit", ("edits", "[\n  {\n    \"oldText\": \"x\",\n    \"newText\": \"y\"\n  }\n]"), ("path", "a.py")), call("edit", ("path", "a.py"), ("edits", "[]")),
+                  call("run", ("command", "ls")), call("run", ("time", "5"), ("command", "echo '<b>'\nls </parameter> x\n"), ("timeout", "ten")), call("run", ("command", ""))] { #expect(follow(c) == (c, true)) }
+    }
+    /// Mistakes that the model made in calls of a coding agent
+    @Test(arguments: [#"[{"oldText": "a"}"#, #"[{"oldText": "a", "newText": "b", "o"#, #"[{"oldText": "a", "newText": "b", "type"#, #"[{"oldText": "(" "NUMBER""#, #"["{"#, #"{"oldText""#, "\"[", "[{\"oldText\": \"a\nb", #"[{"oldText": "\d"#, #"[{"newText""#, "]"])
+    func stopsAWrongList(_ wrong: String) {
+        let start = "\n<function=edit>\n<parameter=path>\na.py\n</parameter>\n<parameter=edits>\n", (passed, complete) = follow(start + wrong); #expect(passed.hasPrefix(start) && passed.utf8.count < (start + wrong).utf8.count); #expect(!complete)
+    }
+    @Test func aListEndsOnlyWhenItIsWhole() {
+        let start = "\n<function=edit>\n<parameter=path>\na.py\n</parameter>\n<parameter=edits>\n", list = #"[{"oldText": "a", "newText": "b"}"#
+        #expect(follow(start + list + "\n</parameter>\n").passed == start + list + "\n"); #expect(follow(start + list + "] </parameter>").passed == start + list + "]")
+        #expect(follow(start + list + "]\n</parameter>\n") == (start + list + "]\n</parameter>\n", false)); #expect(follow(start + list + "]\n</parameter>\n</function>\n").complete)
+    }
+    /// The edits that a program gets for a list as the model writes it, in a stream and without one, or nil if the guide stops it
+    private func edits(_ list: String) -> JSON? {
+        let c = call("edit", ("path", "a"), ("edits", list)); guard follow(c) == (c, true) else { return nil }
+        let x = OutputTests.read(c.map { String($0) }, [Self.edit]); #expect(x.json.joined() == x.call?.arguments.compact); return x.call?.arguments["edits"]
+    }
+    private static func pair(_ old: String, _ new: String) -> JSON { ["oldText": .string(old), "newText": .string(new)] }
+    /// The model often forgets the quote that ends a text, above all after one that belongs to the text. A comma or a bracket and then the next name or the end show that the text was over, and the parser puts the quote in.
+    @Test func putsInAQuoteThatIsMissing() {
+        #expect(edits(#"[{"oldText": "a = \"b\"", "newText": "a = \"c\"}]"#) == [Self.pair(#"a = "b""#, #"a = "c""#)]); #expect(edits(#"[{"oldText": "\"b\", "newText": "\"c\"}, {"oldText": "d", "newText": "\\\"e\\"}]"#) == [Self.pair(#""b""#, #""c""#), Self.pair("d", #"\"e\"#)])
+        // texts that only look like it
+        for (old, new) in [(#""a"}, "#, #""],["#), (#"{"a": "b"}, {"oldText": "c"#, #"", ""#), (#"["x", ""#, #"\""#), ("\"},\n", "\",")] { let x: JSON = [Self.pair(old, new), Self.pair(new, old)]; #expect(edits(x.compact) == x) }
+        for wrong in [#"[{"oldText": "a \"b\", 1"#, #"[{"oldText": "a \"b\"}]"#, #"[{"oldText": "a", "newText": "b}, {"oldText""#] { #expect(edits(wrong) == nil) }
+        #expect(edits(#"[{"oldText": "port\": 8080, "newText": "port\": 9090}, {"oldText": "f(a, b), "newText": "[c]}]"#) == [Self.pair(#"port": 8080"#, #"port": 9090"#), Self.pair("f(a, b)", "[c]")])
+        #expect(edits(#"[{"oldText": "a\"  , "newText": "b\n }  ,  { "oldText": "c", "newText": "d } ]"#) == [Self.pair("a\"", "b\n"), Self.pair("c", "d")])               // the blanks before a comma or a bracket are not part of the text
+        // A bracket that closes one in the text belongs to it. Then the model forgot more than the quote. A line break does not count either: it can be one of the text without its backslash.
+        #expect(edits(#"[{"oldText": "{ \"a\" }, "newText": "f({ b }) {}}]"#) == [Self.pair(#"{ "a" }"#, "f({ b }) {}")])
+        for wrong in ["{ b }]", "{ b }, {\"oldText\"", #"{ \"b\" }]"#, "b\n}]", "b},\n{\"oldText\"", "b\\\"\n}]", "b}", "b]", "b, \"oldText\""] { #expect(edits(#"[{"oldText": "a", "newText": ""# + wrong) == nil, "\(wrong)") }
+        // The quote came after the bracket. That can only be if the bracket fits nowhere else: it closes none in the text, does not stand alone, and the next one is missing.
+        #expect(edits(#"[{"oldText": "a}", "newText": "[b]}", {"oldText": "c", "newText": "\"d\"}"  ]"#) == [Self.pair("a}", "[b]"), Self.pair("c", "\"d\"")]); #expect(edits(#"[{"oldText": "a", "newText": "b}"}]"#) == [Self.pair("a", "b}")])
+        #expect(edits("[{\"oldText\": \"a\", \"newText\": \"b}\"\n]") == [Self.pair("a", "b")])
+        for wrong in ["}\"]", "{ b }\"]", "b }\"]", #"b\n}"]"#, #"b}\n"]"#, "b}\\\"]", "b}\"\"]", "b} \"]", "b}]\"", "b}\", \"oldText\""] { #expect(edits(#"[{"oldText": "a", "newText": ""# + wrong) == nil, "\(wrong)") }
+        // The last brackets are there twice. The first ones can belong to the text or not, so the program gets the list as it is and can refuse it.
+        for end in ["}]}]", "}]} ]"] { let list = #"[{"oldText": "a", "newText": "\"b\""# + end; #expect(edits(list) == .string(list), "\(end)") }; for t in ["b }", "f([{ b }]", "b]"] { #expect(edits(#"[{"oldText": "a", "newText": ""# + t + "}]") == [Self.pair("a", t)], "\(t)") }
+        // A comma before the end: the model wanted to go on and then did not.
+        #expect(edits(#"[{"oldText": "a", "newText": "b"}, ]"#) == [Self.pair("a", "b")]); #expect(edits(#"[{"oldText": "a", "newText": "b, ]"}, {"oldText": "c", "newText": "\"d\""},]"#) == [Self.pair("a", "b, ]"), Self.pair("c", "\"d\"")])
+        for wrong in ["[,]", #"[{"oldText": "a", "newText": "b"},,]"#, #"[{"oldText": "a",}]"#, #"[{"oldText": "a", "newText": "b},]"#] { #expect(edits(wrong) == nil, "\(wrong)") }
+        // In a list of texts, only the last one can lack its quote. Otherwise the next quote could end this text or begin another one.
+        let tag = Tool(name: "tag", parameters: ["properties": ["names": ["type": "array", "items": ["type": "string"]]], "required": ["names"]]), start = "\n<function=tag>\n<parameter=names>\n", last = call("tag", ("names", #"["a", "\"b\"]"#))
+        #expect(follow(last, [tag]) == (last, true)); #expect(OutputTests.read([last], [tag]).call?.arguments["names"] == ["a", #""b""#]); for list in [#"["a", "b]"#, #"["a", "b]""#] { #expect(OutputTests.read([call("tag", ("names", list))], [tag]).call?.arguments["names"] == ["a", "b"]) }
+        for list in [#"["\"a\", "b"]"#, #"["a, "b"]"#] { #expect(follow(start + list, [tag]).passed == start + list.dropLast(3)) }
+        // Where an object can have any names, a comma and a name can be part of a text without backslashes, so there has to be a quote before them.
+        let note = Tool(name: "note", parameters: ["properties": ["about": ["type": "object"]]]); func about(_ s: String) -> JSON? { let c = call("note", ("about", s)); return follow(c, [note]) == (c, true) ? OutputTests.read([c], [note]).call?.arguments["about"] : nil }
+        #expect(about(#"{"a": [1, 2 ,], "b": {"c": "d", } }"#) == ["a": [1, 2], "b": ["c": "d"]]); #expect(about(#"{"a": "\"x\", "b": "y}"#) == ["a": #""x""#, "b": "y"]); #expect(about(#"{"a": "x, "b": "y"}"#) == nil)
+    }
+    /// Texts of quotes, brackets and commas, some without the quote at their end: whatever passes is read as it was meant, apart from blanks at the end of such a text.
+    @Test func readsWhatPassesAsItWasMeant() {
+        var seed: UInt64 = 1; func dice(_ n: Int) -> Int { seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return Int(seed >> 33) % n }
+        var repaired = 0; let parts = ["\"", "\"", "\\", "}", "{", "]", "[", ",", ":", " ", "\n", "a", "oldText", "newText", "\"newText\": ", "\"}, {\"oldText\": \""]
+        for _ in 0..<1000 {
+            var texts = (0..<2 + 2 * dice(2)).map { _ in (0..<dice(5)).map { _ in parts[dice(parts.count)] }.joined() + (dice(2) == 0 ? "\"" : "") }; var list = "[", lost = false
+            for (i, t) in texts.enumerated() { var x = JSON.string(t).compact; if dice(3) == 0 { x.removeLast(); lost = true; while texts[i].hasSuffix(" ") { texts[i].removeLast() } }; list += i % 2 == 0 ? (i > 0 ? ", " : "") + "{\"oldText\": \(x)" : ", \"newText\": \(x)}" }; list += "]"
+            let meant = JSON.array(stride(from: 0, to: texts.count, by: 2).map { Self.pair(texts[$0], texts[$0 + 1]) }), got = edits(list); if got != nil || !lost { #expect(got == meant, "\(list)") }; if lost, got != nil { repaired += 1 }
+        }
+        #expect(repaired > 300)
+    }
+    @Test func knowsTheNames() {
+        #expect(follow("\n<function=write>").passed == "\n<function="); #expect(follow("\n<function=run>\n<parameter=cwd>").passed == "\n<function=run>\n<parameter=c")
+        let path = "\n<function=edit>\n<parameter=path>\na.py\n</parameter>\n"; #expect(follow(path + "</function>") == (path + "<", false)); #expect(follow(path + "<parameter=path>").passed == path + "<parameter=")          // `edits` is missing, and `path` is there
+        let time = "\n<function=run>\n<parameter=time>\n5\n</parameter>\n"; #expect(follow(time + "<parameter=timeout>\n6\n</parameter>\n</").passed == time + "<parameter=timeout>\n6\n</parameter>\n<")
+        let all = time + "<parameter=timeout>\n6\n</parameter>\n<parameter=command>\nls\n</parameter>\n"; #expect(follow(all + "<parameter=").passed == all + "<"); #expect(follow(all + "</function>\n") == (all + "</function>\n", true))
+        let many = (0..<200).map { Tool(name: "tool_\($0)", parameters: Self.run.parameters) }; #expect(follow(call("tool_199", ("command", "ls")), many).complete)
+    }
+    /// The text of a value can look like a call or like XML.
+    @Test func leavesPlainTextAlone() {
+        let start = "\n<function=run>\n<parameter=command>\n", end = "\n</parameter>\n</function>\n"
+        for t in ["</function>", "a\n</parameter>\nb", "a\n</parameter>\n\n</parameter> <x>", "</parameter", "<a>\n<parameter name=\"x\">\n1\n</parameter>\n<parameter name=\"y\">\n2\n</parameter>\n</a>", "<|im_end|>\n</tool_call>"] { #expect(follow(start + t + end) == (start + t + end, true)) }
+        #expect(follow(start + "a").complete); #expect(!follow("\n<function=run>\n<parameter=time>\n5").complete)
+    }
+    /// Tools that take any name, name none, or have a schema that the guide cannot follow or would read too narrowly
+    @Test(arguments: [nil, [:], ["type": "object"], ["type": "object", "properties": ["a": ["type": "array"]], "additionalProperties": true], ["properties": ["a": ["type": "array"]], "additionalProperties": ["type": "string"]],
+                      ["properties": ["a": ["type": "list"]]], ["properties": ["a": ["allOf": [["type": "array"], ["minItems": 1]]]]], ["properties": ["a": ["$ref": "other.json"]]], ["anyOf": [["required": ["a"]], ["required": ["b"]]], "properties": ["a": ["type": "array"]]],
+                      ["oneOf": [["properties": ["a": ["type": "array"]]], ["properties": ["b": ["type": "string"]]]]],
+                      ["properties": ["a": ["type": "array"]], "patternProperties": ["^b$": ["type": "string"]]], ["properties": ["a": ["type": "array", "prefixItems": [["type": "string"]], "items": ["type": "number"]], "b": [:]]],
+                      ["properties": ["a": ["type": "array", "items": ["properties": ["x": [:], "y": [:]], "oneOf": [["properties": ["x": ["type": "string"]]]]]], "b": [:]]]] as [JSON?])
+    func leavesOtherToolsAlone(_ schema: JSON?) { let c = call("free", ("a", "[{"), ("b", "2")); #expect(follow(c, [Tool(name: "free", parameters: schema), Self.edit]) == (c, true)) }
+    @Test func aToolWithoutParametersGetsNone() {
+        let t = Tool(name: "now", parameters: ["type": "object", "properties": [:], "additionalProperties": false]); #expect(follow(call("now"), [t]).complete); #expect(follow(call("now", ("zone", "x")), [t]).passed == "\n<function=now>\n<")
+    }
+    /// Definitions elsewhere in the schema, values that may be null, and those that may be text as well
+    @Test func knowsWhichValuesAreJSON() {
+        let t = Tool(name: "find", parameters: ["type": "object", "$defs": ["Filter": ["type": "object", "properties": ["key": ["type": "string"], "in": ["type": "array", "items": ["type": "integer"], "minItems": 1]], "required": ["key"]]],
+            "properties": ["one": ["$ref": "#/$defs/Filter"], "some": ["anyOf": [["type": "array", "items": ["$ref": "#/$defs/Filter"]], ["type": "null"]]], "maybe": ["anyOf": [["$ref": "#/$defs/Filter"], ["type": "null"]]], "either": ["type": ["string", "array"]], "any": ["description": "x"]]])
+        /// The value as the program gets it, or nil if the guide does not let it through
+        func value(_ name: String, _ v: String) -> JSON? { let c = call("find", (name, v)); guard follow(c, [t]) == (c, true) else { return nil }; return OutputParser.value(v, t.parameters?["properties"]?[name]) }
+        for name in ["one", "maybe"] { #expect(value(name, #"{"key": "a", "in": [1, 2]}"#) == ["key": "a", "in": [1, 2]]); for wrong in [#"{"in": [1]}"#, #"{"key": "a", "in": []}"#, "a"] { #expect(value(name, wrong) == nil) } }
+        #expect(value("some", #"[{"key": "a"}]"#) == [["key": "a"]]); #expect(value("some", "None") == JSON.null); #expect(value("maybe", "null") == JSON.null); #expect(value("one", "null") == nil)
+        for name in ["either", "any"] { #expect(value(name, "[1") == "[1"); #expect(value(name, "[1]") == [1]) }
+    }
+    /// It follows 64 readings at once. If there are more, it could refuse a right one, so it lets the rest of the call through.
+    @Test func givesUpWhereItCannotFollowEveryReading() {
+        func tool(_ n: Int) -> Tool { Tool(name: "tag", parameters: ["type": "object", "properties": ["tags": ["type": "array", "items": ["enum": .array((0..<n).map { .string("tag \($0)") })]]], "required": ["tags"]]) }
+        for (n, v, ok) in [(60, "[\"tag 59\"]", true), (60, "[\"tag 60\"]", false), (100, "[\"tag 99\"]", true)] { let c = call("tag", ("tags", v)); #expect((follow(c, [tool(n)]) == (c, true)) == ok) }
+    }
+    @Test func whatTheModelDidNotWriteSetsTheCallFree() { var g = CallGuide([Self.edit]); g.add(Array("\n<function=edit>\n<parameter=edits>\n[{I have thought".utf8)); #expect(g.isFree && g.complete && g.allows([0])) }
+
+    // MARK: - word by word
+
+    /// Whether a guide lets every word of a text through. Marks like `<tool_call>` count as such.
+    private func passes(_ s: String, _ g: Guide?, _ t: Tokenizer) -> Bool { guard var g else { return true }; for id in t.encode(s) { if !g.allows(id) { return false }; g.wrote(id) }; return Dory.ends.allSatisfy { g.allows($0) } }
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func followsCallsWhereverTheyStart() throws {
+        let t = try #require(words), good = "<tool_call>" + call("run", ("command", "ls")) + "</tool_call>", bad = "<tool_call>" + call("run", ("cmd", "ls")) + "</tool_call>", tools = [Self.edit, Self.run]
+        func guide(_ f: AnswerFormat? = nil, thinking: Bool = false, tools: [Tool] = tools, call: Prompt.Call = .free) throws -> Guide? { try Guide(f, t, thinking: thinking, tools: tools, call: call) }
+        #expect(try guide(tools: []) == nil)                                                            // nothing to keep to
+        for start in ["", "I look.\n\n", "Hm.\n</think>\n\n", good + "\n"] { for thinking in [false, true] { #expect(passes(start + good, try guide(thinking: thinking), t)); #expect(!passes(start + bad, try guide(thinking: thinking), t)) } }
+        #expect(!passes("<tool_call>\n<function=run>\n</tool_call>", try guide(), t))              // no end before the call is complete
+        #expect(passes(call("run", ("command", "ls")).replacingOccurrences(of: "\n<function=run>\n", with: "") + "</tool_call>", try guide(call: .function("run")), t)); #expect(!passes("<parameter=cmd>", try guide(call: .function("run")), t))
+        // Marks such as `<think>` can be part of a plain text, but not of anything else in a call.
+        for (s, ok) in [("", false), ("\n<function=run>\n", false), ("\n<function=run>\n<parameter=command>\n", true), ("\n<function=run>\n<parameter=command>\nls", true), ("\n<function=edit>\n<parameter=edits>\n", false), ("\n<function=edit>\n<parameter=edits>\n[{\"oldText\": \"a", false)] {
+            var g = try #require(try guide()); for i in t.encode("<tool_call>" + s) { #expect(g.allows(i)); g.wrote(i) }; for mark in [OutputParser.thinkStart, OutputParser.thinkEnd, OutputParser.callStart] { #expect(g.allows(mark) == ok, "\(s)") }
+        }
+        // with a format for the answer
+        for (s, ok) in [("{\"a\": 1}", true), ("a", false), (good, true), (bad, false), ("{\"a\": 1" + good, false)] { #expect(passes(s, try guide(.json), t) == ok); #expect(passes("Hm.\n</think>" + s, try guide(.json, thinking: true), t) == ok) }
+        for s in ["[1, ]", "{\"a\": 1, }"] { #expect(!passes(s, try guide(.json), t)) }                   // nobody repairs an answer
+        #expect(!passes(#"{"a": "say \"hi\"}"#, try guide(.json), t)); #expect(passes(good + "</think>{}", try guide(.json, thinking: true), t)); #expect(!passes(good + "</think>a", try guide(.json, thinking: true), t))      // a call from the reasoning
+    }
+    private func id(_ s: String) throws -> Int { let i = try #require(words).encode(s, marks: false); try #require(i.count == 1, "\(s) is not one word"); return i[0] }
+    private func scores(_ s: [(String, Float)], _ more: [Int: Float] = [:]) throws -> [Float] { var x = [Float](repeating: -50, count: Dory.words); for (w, v) in s { x[try id(w)] = v }; for (i, v) in more { x[i] = v }; return x }
+    /// The word that is picked when the model finds these likely
+    private func pick(_ s: [(String, Float)], _ g: Guide, _ how: Sampling = .greedy, insteadOf: Int? = nil) throws -> String { try String(decoding: #require(words).bytes(of: Picker(how, g).once(try scores(s), at: 9, insteadOf: insteadOf).token), as: UTF8.self) }
+    /// What is written if the model keeps finding the same words likely, until that is as long as what should come, and after that if it wants `then`
+    private func write(_ s: [(String, Float)], _ right: String, _ g: Guide, _ how: Sampling = .greedy, insteadOf: Int? = nil, then: String? = nil) throws -> String {
+        var p = Picker(how, g), out: [UInt8] = [], n = 0
+        while out.count < right.utf8.count, n < 9 { let token = p.pick(try scores(s), at: n, insteadOf: n == 0 ? insteadOf : nil).token; #expect(!p.doubts(token)); p.wrote(token); out += try #require(words).bytes(of: token); n += 1 }
+        if let then { out += try #require(words).bytes(of: p.pick(try scores([(then, 5)]), at: n).token) }; return String(decoding: out, as: UTF8.self)
+    }
+    /// The guide while it corrects this word
+    private func correcting(_ g: Guide, _ wrong: Int) -> Guide { var x = g; x.instead = g.inside(wrong); return x }
+    /// A guide in the middle of a call of `edit`, after this much of the list
+    private func inList(_ list: String) throws -> Guide {
+        let t = try #require(words); var g = try #require(try Guide(nil, t, thinking: false, tools: [Self.edit])); for i in t.encode("<tool_call>\n<function=edit>\n<parameter=path>\na\n</parameter>\n<parameter=edits>\n" + list) { #expect(g.allows(i)); g.wrote(i) }; return g
+    }
+    /// The model wants to end a list that is not complete. If it has only forgotten the last brackets, it gets them. But if they are in the last text, the list ends there, and the program sees that it is broken.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func aListCanEndTooEarly() throws {
+        let end = OutputParser.callEnd, line = try id("\n"), one = #"[{"oldText": "a", "newText": ""#, wrong = one + "{ b }]}"
+        for list in [one + "b\"}", one + "b\"}\n", one + "b\"},", one + #"\tb\n}\n"}"#, "[", "[\n "] {
+            let g = try inList(list); #expect(try pick([("</", 5), (" x", 4), ("]", 3), (",", 2)], g) == "]", "\(list)"); for i in [end] + Dory.ends { #expect(Picker(.greedy, g).once(try scores([("]", 3), (" ", 2)], [i: 5]), at: 9).token == (try id("]"))) }
+            #expect(try pick([("</", 5), ("       ", 1)], g) == "]")                                      // even if it finds a bracket less likely than anything else that fits
+        }
+        // right after a text: every bracket at its end closes one in it, or one of them is missing in the list
+        for t in ["b", "", "{ b }", #"[1, 2]\n"#, #"}\n\nfunc f(s []int) {\n\treturn s[1:]\n}"#, "} else {", "] + b", "] {", #"a[\"b\"]"#, #"[\u005d]"#] { for more in ["", "\n"] { #expect(try pick([("</", 5), ("}", 3)], inList(one + t + "\"" + more)) == "}", "\(t)") } }
+        for t in ["{ b }]}", "]", "b]  ", #"    }\n]\n"#, #"b}\r\n\t"#, "[1]]", #"{\"b\": 2}]"#, "[}]"] { for more in ["", "\n"] { #expect(try pick([("</", 5), ("}", 3)], inList(one + t + "\"" + more)) == "</", "\(t)") } }
+        #expect(try pick([("</", 5), ("}", 3)], inList(one + "b}\"")) == "]" && pick([("]", 5), ("}", 3)], inList(one + "b}\"")) == "]" && pick([("]", 5), ("},", 3)], inList(one + #"b\n}""#)) == "}]")                       // the quote came after the bracket
+        for (old, new, word) in [("a]}", "", "}"), ("[1, ", "2]", "</")] { #expect(try pick([("</", 5), ("}", 3)], inList("[{\"oldText\": \"\(old)\", \"newText\": \"\(new)\"")) == word) }       // each text for itself
+        for list in [wrong + "\"", wrong + "\"\n", wrong + "\"}", #"[{"oldText": "a""#] {
+            let g = try inList(list); #expect(try pick([("</", 5), ("]", 4), ("}", 3)], g) == "</", "\(list)"); #expect(try ",}]".contains(pick([("<", 5), ("</", 4), (" ", 3)], g).first!))           // only if it is what the model wants most
+            for i in [end] + Dory.ends { #expect(Picker(.greedy, g).once(try scores([("}", 4)], [i: 5]), at: 9).token == i && !g.allows(i)) }; #expect(try !g.allows(id("</"))); var after = g; after.wrote(try id("</")); #expect(!after.active)
+        }
+        let text = try inList(wrong); #expect(try pick([("\n", 5), ("\\n", 4)], text) == "\n" && text.doubts(line) && !text.allows(line)); #expect(try pick([("\n", 5), ("\\n", 4)], text, insteadOf: line) == "\\n")       // in a text, the next word decides
+        #expect(try text.endsText(line, before: id("</")) && text.endsText(line, before: end)); for s in ["<", "}", " x", "\n", "x"] { #expect(try !text.endsText(line, before: id(s))) }; #expect(try !text.endsEarly(id("</")) && text.endsEarly(end) && inList(one + "b}").endsText(line, before: id("</"))); #expect(try pick([("</", 5), ("x", 4)], text) == "</" && text.allows(id("</")))
+        for t in ["<b>\\n  a", "{ b }", "a[0]"] { let html = try inList(one + t); #expect(try html.doubts(line) && !html.endsText(line, before: id("</")) && html.endsText(line, before: end), "\(t)") }     // `</b>` can follow, too, and no bracket is missing here
+        #expect(Picker(.greedy, text).once(try scores([("}", 4)], [end: 5]), at: 9).token == end); var after = text; after.wrote(line); #expect(!after.active)
+        for list in [wrong, wrong + "\""] { #expect(OutputTests.read([call("edit", ("path", "a"), ("edits", list))], [Self.edit]).call?.arguments["edits"] == .string(list)) }
+        // names are texts, too, where an object can have any
+        let t = try #require(words); var free = try #require(try Guide(nil, t, thinking: false, tools: [Tool(name: "note", parameters: ["properties": ["about": ["type": "object"]]])]))
+        for i in t.encode("<tool_call>\n<function=note>\n<parameter=about>\n{\"a") { #expect(free.allows(i)); free.wrote(i) }
+        #expect(try pick([("</", 5), ("}", 4)], free) == "</" && free.allows(id("</"))); #expect(Picker(.greedy, free).once(try scores([("}", 4)], [end: 5]), at: 9).token == end); #expect(try free.doubts(line) && !free.endsText(line, before: id("</")))
+        for i in t.encode("\": [1, 2") { #expect(free.allows(i)); free.wrote(i) }; #expect(try pick([("</", 5), ("}", 4), ("]", 3)], free) == "]")
+        // only if it is the likeliest word, not if it is drawn by chance
+        for seed in 0..<60 { let how = Sampling(seed: UInt64(seed)); #expect(try pick([("}", 5), ("</", 3)], inList(wrong + "\""), how) == "}"); #expect(try pick([("x", 5), ("\n", 3), ("\\n", 1)], text, how) != "\n") }
+        // not before the list has begun, not when it is complete, and not between the parameters
+        #expect(try pick([("</", 5), ("[", 4)], inList("")) == "["); #expect(try pick([("</", 5), ("\n", 4)], inList("[]")) == "\n"); #expect(try pick([("</", 5), ("<", 4)], inList("[]\n")) == "</")
+        for g in [try inList(""), try inList("[]"), try inList("[]\n")] { #expect(Picker(.greedy, g).once(try scores([("[", 4), ("\n", 3), ("</", 2)], [end: 5]), at: 9).token != end) }
+    }
+    /// The model forgot the quote that ends a text and goes on with the next edit, the next member, or the end of the list.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func knowsThatATextWasOver() throws {
+        let port = #"[{"oldText": "port\": 8080", "newText": "port\": 9090"#, line = try id("\n"), quote = try id(" {\""), other = try id(" {\\")
+        let next = try inList(port + "},"); #expect(try next.inText && next.doubts(quote) && next.endsText(quote, before: id("old"))); for s in ["new", "NUM", "id", ":"] { #expect(try !next.endsText(quote, before: id(s)), "\(s)") }
+        let member = try inList(#"[{"oldText": "port\": 8080,"#); #expect(try member.endsText(id(" \""), before: id("new")) && !member.endsText(id(" \""), before: id("old")))
+        // Then the likeliest word decides whether the text was over, not chance. Among words that say the same about it, there is still a choice.
+        #expect(try next.isOver(quote) == true && next.isOver(other) == false && next.isOver(id("x")) == false && inList(port).isOver(quote) == nil && inList(port + "\"}, ").isOver(id("{\"")) == nil)
+        let second = try inList(port + #"}, {"oldText": "a\": 1,"#); #expect(try second.isOver(id(" \"")) == true && second.isOver(id("x")) == false)                                                           // a quote was lost before, too
+        func picks(_ s: [(String, Float)], _ g: Guide) throws -> Set<String> { try Set((0..<60).map { try pick(s, g, Sampling(seed: UInt64($0))) }) }
+        #expect(try picks([(" {\"", 5), (" {\\", 4.5), (" x", 4)], next) == [" {\""]); #expect(try picks([(" {\\", 5), (" {\"", 4.5), (" x", 4)], next) == [" {\\", " x"]); #expect(try picks([(" {\"", 5), (" {\\", 4.5)], inList(port)).count == 2)
+        // the end of the list: only `</` after the line break shows that it is meant
+        let last = try inList(port + "}]"); #expect(try last.allows(line) && last.doubts(line) && last.endsText(line, before: id("</"))); for s in ["  ", "x", "\n"] { #expect(try !last.endsText(line, before: id(s))) }
+        #expect(try pick([("\n", 5), ("\\n", 4)], last) == "\n" && pick([("\n", 5), ("\\n", 4)], last, insteadOf: line) == "\\n"); var after = last; after.wrote(line); #expect(try after.active && !after.inText && pick([("x", 5), ("</", 4)], after) == "</")
+    }
+    /// A model that never escapes anything gets exactly the text that it meant, however likely other words with a backslash are.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func putsInOnlyWhatIsMissing() throws {
+        let t = try #require(words), others = (Tokenizer.marks..<Dory.words).filter { t.bytes(of: $0).prefix(3).contains(92) }, pieces = try ["\\", "\\\\", "\\\"", "\\n", "\\t", "\\r"].map(id)
+        /// What JSON as far as it is written stands for, and whether it ends in an open escape
+        func written(_ json: [UInt8]) -> (text: [UInt8], open: Bool) { var out: [UInt8] = [], open = false; for b in json { if open { out.append([110: 10, 116: 9, 114: 13][b] ?? b); open = false } else if b == 92 { open = true } else { out.append(b) } }; return (out, open) }
+        for text in [#"r"\d+(\.\d+)?" or r'\w+\s*\(a\)' "#, "a\tb\r\n\n\t\tnew \"x\" (\"y\") z", "sed 's/\\(a\\)/\"\\1\" /' <\"in\" >\"out\" \\\n  done"] { for _ in 0..<8 {
+            var p = Picker(.greedy, try inList("[{\"oldText\": \"")), json: [UInt8] = []; let all = Array(text.utf8)
+            for _ in 0..<200 {
+                let (done, open) = written(json); guard all.starts(with: done), done.count < all.count || open else { break }; let left = all[done.count...]
+                /// What it wants to write there: the text as it is. After a backslash that is meant for a quote or a line break, it knows what comes.
+                let raw = open ? left.first == 92 ? Array(left.dropFirst()) : [[10: 110, 9: 116, 13: 114][left.first!] ?? left.first!] : Array(left), wants = t.encode(String(decoding: raw, as: UTF8.self), marks: false)
+                func likely(_ token: Int?) -> [Float] { var x = [Float](repeating: -50, count: Dory.words); for i in others.shuffled().prefix(40) { x[i] = .random(in: 2..<4.9) }; for i in pieces { x[i] = max(x[i], 1) }; if let token { x[token] = 5 }; return x }
+                let now = likely(wants[0]); var token = p.pick(now, at: 9).token; if p.doubts(token), !p.endsText(token, before: likely(wants.dropFirst().first ?? OutputParser.callEnd)) { token = p.pick(now, at: 9, insteadOf: token).token }
+                p.wrote(token); json += t.bytes(of: token)
+            }
+            #expect(String(decoding: written(json).text, as: UTF8.self) == text)
+        } }
+    }
+    /// The model sees only the beginning of what comes instead of its word, does not recognise it and starts again. That must not count: for `\(`, it would write one backslash after the other.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func aCorrectionComesWhole() throws {
+        let t = try #require(words), others: [(String, Float)] = [(" x", 4), ("\\", 3), ("\\\\", 2.5), ("\"", 2), ("\"}\n", 1.5), ("}", 1)]
+        func written(_ wrong: String, _ right: String, _ g: Guide, then: String? = nil) throws -> String { try write(others + [(wrong, 5)], right, g, then: then) }
+        for (list, wrong, right) in [("a", "\\(", "\\\\("), ("a", " \\(", " \\\\("), ("a", "\\d", "\\\\d"), ("a(\\", ".\\", "\\."), ("a", "\":", "\\\":"), ("a", " \":", " \\\":"), ("a\\", ".*", "\\.*"),
+                                    ("a", "\":\"", "\\\":"), ("a", "\")\n", "\\\")\\n"), ("b\\\"", "\").", "\\\")."), ("", "\"\"\"\n\n", "\\\"\\\"\\\"\\n\\n"),
+                                    ("a", "\"\"\"", "\\\"\\\""), ("a", "\"\"", "\\\""), ("a\\", "\"\"\"", "\"\\\""), ("a", "\u{1B}", "\\u001b"), ("a\\", "é", "\\é"), ("a", " \"\\", " \\\""),
+                                    ("a", " \"\",", " \\\"\\\","), ("a", "(\"/\",", "(\\\"/\\\",")] { #expect(try written(wrong, right, inList("[{\"oldText\": \"" + list), then: "x") == right + "x", "\(wrong)") }
+        // It forgot the quote that begins a text. Without it, the first word would be lost. The blank before it is none of the text. But if the text begins on a line of its own, the blanks there are.
+        let old = "[{\"oldText\":"
+        for (list, wrong, right, then) in [("[{\"oldText\": \"a\", ", "new", "\"new", "Text"), ("[{\"oldText\": \"a\",\n  ", " new", " \"new", "Text"), ("[{", "old", "\"old", "Text")] + [
+            (old + " ", "///", "\"///"), (old + " ", " x", " \"x"), (old + "\n   ", " x", "\"    x"), (old + " \n\n  ", "x", "\"  x"), (old + "\n", "(", "\"("), (old + "\n\t", "(", "\"\\t("), (old + " ", "{", "\"{"), (old + " ", " '\"", " \"'"),
+            (old, " \"\"\"", " \"\\\"\\\""), (old, " \"\"\"\n", " \"\\\"\\\"\\\"\\n"), (old + " ", "\\", " \""), (old + " ", "\"\n", "\"\\n")].map({ ($0, $1, $2, "x") }) { #expect(try write([(wrong, 5), (" \"", 4), ("\"", 3)], right, inList(list), then: then) == right + then, "\(wrong)") }
+        let note = Tool(name: "note", parameters: ["properties": ["about": ["type": "object"]]])      // The blanks before a name are never part of it.
+        for start in ["{\"a\": 1,\n  ", "{\"a\": {\n  "] { var g = try #require(try Guide(nil, t, thinking: false, tools: [note])); for i in t.encode("<tool_call>\n<function=note>\n<parameter=about>\n" + start) { g.wrote(i) }; #expect(try written(" b", " \"b", g, then: "x") == " \"bx", "\(start)") }
+        // Then it goes on as it likes.
+        var p = Picker(.greedy, try inList("[{\"oldText\": \"a")); for (s, out) in [("\\(", "\\"), ("\\(", "\\("), ("x", "x")] { let token = p.pick(try scores([(s, 5), ("y", 4)]), at: 9).token; #expect(try token == id(out)); p.wrote(token) }
+        // It forgot the brackets before a comma or another bracket. They are put in, and the comma stays: most often, the next edit follows it.
+        let last = #"[{"oldText": "a", "newText": "b"#
+        for (list, wrong, right) in [(last, "\",", "\"},"), (last, "\",\n", "\"},"), (last, "\"]", "\"}]"), (last + "\"", ",", "},"), (last + "\"", " ,", " },"), (last + "\"", "]", "}]"), (last + "\"\n", "],", "}]"), (last, "\",\"", "\"},"), (last + #" = [\"a"#, "\",\"", "\\\",")] { #expect(try written(wrong, right, inList(list)) == right, "\(wrong)") }
+        let box = Tool(name: "box", parameters: ["properties": ["about": ["properties": ["size": ["properties": ["w": ["type": "integer"], "in": ["type": "array", "items": ["type": "string"], "maxItems": 2]]], "name": ["type": "string"]]]], "required": ["about"]])
+        func inBox(_ s: String) throws -> Guide { var g = try #require(try Guide(nil, t, thinking: false, tools: [box])); for i in t.encode("<tool_call>\n<function=box>\n<parameter=about>\n" + s) { #expect(g.allows(i)); g.wrote(i) }; return g }
+        #expect(try written(",", "]},", inBox(#"{"size": {"w": 5, "in": ["a", "b""#)) == "]},"); #expect(try written("}", "]}", inBox(#"{"size": {"in": ["a""#)) == "]}"); #expect(try written("\"}", "\"]}", inBox(#"{"size": {"in": ["a"#)) == "\"]}")
+        #expect(try inBox(#"{"size": {"w": 5, "in": ["a", "b""#).meaning(of: id(",")).words == [Array("]},".utf8)])       // more than one at once
+        for (end, wrong, right) in [("\"", ",", "}"), ("", "\",", "\"}")] { #expect(try written(wrong, right, inBox(#"{"size": {"w": 5}, "name": "b"# + end)) == right) }                      // here no bracket helps
+        let rows = Tool(name: "rows", parameters: ["properties": ["rows": ["type": "array", "items": ["properties": ["at": ["properties": ["name": ["type": "string"]]]]]]], "required": ["rows"]])
+        var g = try #require(try Guide(nil, t, thinking: false, tools: [rows])); for i in t.encode("<tool_call>\n<function=rows>\n<parameter=rows>\n[{\"at\": {\"name\": \"b") { g.wrote(i) }; #expect(try written("\"},", "\"}},", g) == "\"}},")      // the first one is there
+        // But not where a list is open in the text: then the quote is one of the text, as in `x["a"]` or `["a", "b"]`.
+        for list in [#"[{"oldText": "x[\"a"#, last + #" = [\"a"#] { let g = try inList(list); #expect(try written("\"]", "\\\"]", g) == "\\\"]" && !g.endsText(id("\""), before: id("]"))) }; #expect(try written("\",", "\\\",", inList(last + #" = [\"a"#)) == "\\\",")
+        #expect(try written("\"]", "\"}]", inList(last + #" = x[\"a\"]"#)) == "\"}]" && written("\"]", "\"}]", inList(last + "() {")) == "\"}]"); #expect(try inBox(#"{"size": {"in": ["a["#).endsText(id("\""), before: id("]")))
+        // A list in the text whose items are all complete does not count, and a quote without a partner outside of a list does not, either: there the quote ends the text.
+        for list in [#" = 1\n\"\"\"Returns x."#, #" = [\n  \"a\",\n  \"c\""#, #" = ['a', 'c'"#, #" = [[\"a\"], \"c\""#, #" = [\"c\""#, " = ['a', {c}", " = y[1]"] { let g = try inList(last + list); #expect(try written("\"]", "\"}]", g) == "\"}]" && written("\",", "\"},", g) == "\"},", "\(list)") }
+        for list in [#" = [\n  \"a\",\n  \"c"#, #" = [[\"a\"], \"c"#, #" = f\"{x[\"c"#, #" = [\"a {b}"#] { let g = try inList(last + list); #expect(try written("\"]", "\\\"]", g) == "\\\"]" && written("\",", "\\\",", g) == "\\\",", "\(list)") }
+        // Before the first item is over, as in `[^"]`, only a comma shows that the text is.
+        for list in [" = /[^", #" = r'[^\\"#, #" = \"x\" + y[1"#, #" = [\"a\"].split(/[ '"#] { let g = try inList(last + list); #expect(try written("\"]", "\\\"]", g) == "\\\"]" && written("\",", "\"},", g) == "\"},", "\(list)"); #expect(try !g.endsText(id("\""), before: id("]")) && g.endsText(id("\""), before: id("}]"))) }
+        // That is so only if the comma is the likeliest word, not if it is drawn by chance.
+        func picks(_ s: [(String, Float)], _ list: String) throws -> Set<String> { try Set((0..<60).map { try pick(s, inList(list), Sampling(seed: UInt64($0))) }) }
+        #expect(try picks([("\",", 5), ("\"}", 4.5)], last) == ["\"},", "\"}"]); for (list, end, comma) in [(last, "\"}", "\","), (last + "\"", "}", ",")] { #expect(try picks([(end, 5), (comma, 4.5)], list) == [end]) }
+        #expect(try picks([("\"}", 5), ("\")", 4.5), (" \\(", 4.5), ("\n", 4.5)], last) == ["\"}"])                 // the same goes for all other words that do not fit
+        #expect(try pick([("]", 5), (" {\"", 4)], inList(last + "\"},")) == "]" && pick([("</", 5), (" {\"", 4)], inList(last + "\"},")) == "]" && pick([("]", 5), (" \"", 4), ("}", 3)], inList(#"[{"oldText": "a","#)) == " \"")                       // a comma does not mean that something has to follow
+        // It ends an object without the new text. Nothing helps there, and white space would only put it off: the model wants the same again, and in the end it writes blank lines into a text. After a number, a blank ends it.
+        for list in [#"[{"oldText": "a""#, "[{\"oldText\": \"a\"\n "] { let g = try inList(list); #expect(try pick([("},", 5), (" ", 4), ("\n", 3), (",", 2)], g) == "," && pick([("},", 5), (" ", 4)], g).hasPrefix(",") && pick([(" ", 5), (",", 4)], g) == " ", "\(list)") }
+        var after = Picker(.greedy, try inList(#"[{"oldText": "a""#)); for (s, out) in [("},", ","), (" ", " ")] { let token = after.pick(try scores([(s, 5), (",", 2)]), at: 9).token; #expect(try token == id(out)); after.wrote(token) }
+        #expect(try pick([("px", 5), (" ", 4), ("0", 3)], inBox(#"{"size": {"w": 5"#)) == " ")
+        for blank in [" ", "\n"] { #expect(try pick([(blank, 5), (",", 4), ("]", 3)], inList(last + "\"}" + String(repeating: " ", count: 60))) == ",") }           // too many blanks do not end the list
+    }
+    /// A quote that ends a text can be one of the text that the model forgot to escape. What comes after it tells: the rest of the word or, if there is none, the next word.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func knowsWhatAQuoteMeans() throws {
+        let t = try #require(words); var g = try #require(try Guide(nil, t, thinking: false, tools: [Self.edit])); for i in t.encode("<tool_call>\n<function=edit>\n<parameter=path>\n\"a\"") { #expect(!g.doubts(i) && !g.inText); g.wrote(i) }
+        for i in t.encode("\n</parameter>\n<parameter=edits>\n[{\"oldText\": \"") { #expect(!g.doubts(i)); g.wrote(i) }
+        for s in ["(\"", "\"", ")\""] { let i = try id(s); #expect(g.doubts(i) && g.allows(i) && !correcting(g, i).allows(i) && !correcting(g, i).doubts(i)) }; for s in ["(\\", "\\\"", "(", "\",", "u"] { let i = try id(s); #expect(!g.doubts(i) && g.allows(i)) }
+        let quote = try id("\""), wrong = try id("(\""), right = try id("(\\"); #expect(g.inside(wrong).words == [Array("(\\\"".utf8)]); for (s, ok) in [("(\\", true), ("(", true), (")", false), ("\\\"", false), ("\",", false)] { #expect(correcting(g, wrong).allows(try id(s)) == ok) }
+        for s in ["},", "}]", "]", ",", "\n", "}\n"] { #expect(g.endsText(quote, before: try id(s))) }; for s in ["NUM", " \"", "\"", ":", ")", "},\\"] { #expect(!g.endsText(quote, before: try id(s))) }; #expect(g.endsText(quote, before: OutputParser.callEnd))
+        // the picker, with a wrong word that is likelier than the right one
+        let p = Picker(.greedy, g), x: [(String, Float)] = [("(\"", 5), ("x", 4), ("(\\", 3)]; #expect(try pick(x, g) == "(\""); #expect(p.doubts(wrong) && !Picker(.greedy).doubts(wrong)); #expect(try pick(x, g, insteadOf: wrong) == "(\\" && right != wrong)
+        #expect(!p.endsText(wrong, before: try scores([("NUM", 1)]))); #expect(p.endsText(wrong, before: try scores([("NUM", 1), ("},", 2)])))
+        for (s, right) in [("\":", "\\\":"), (" \\(", " \\\\("), ("\n\n", "\\n\\n"), ("\t", "\\t")] { #expect(try write([(s, 5), (" x", 4), ("},", 3)], right, g) == right) }                        // as in "oldText": "port": 80, a backslash, line breaks and a tab
+        for (s, one, two) in [("\\'", "'", "\\\\"), (" \\$", " $", " \\")] { for (a, b) in [(one, two), (two, one)] { #expect(try pick([(s, 5), (" x", 4), (a, 3), (b, 2)], g) == a) } }                     // these can mean two things, with and without a backslash
+        #expect(try pick([("\\'", 5), ("'s", 4), ("'", 3)], g) == "'")
+        // `\u` in a text of JSON needs four digits. Without them, as in `\u{1B}`, a backslash is missing.
+        let code = try id("\\u"); #expect(try g.doubts(code) && g.endsText(code, before: id("0")) && !correcting(g, code).allows(code)); for s in ["{", "}", ",", "\n", " x"] { #expect(try !g.endsText(code, before: id(s)), "\(s)") }
+        #expect(try pick([("\\u", 5), ("x", 4)], g) == "\\u" && write([("\\u", 5), ("x", 4)], "\\\\u", g, insteadOf: code) == "\\\\u")
+        for (s, right) in [("\n", "\\n"), (";\n", ";\\n")] { let i = try id(s); #expect(g.doubts(i) && !g.allows(i)); #expect(try pick([(s, 5), (" x", 4)], g) == s); #expect(try write([(s, 5), (" x", 4)], right, g, insteadOf: i) == right) }        // one at the end; see `aListCanEndTooEarly`
+        var h = g; h.wrote(try id("\\")); #expect(try h.inText && !h.allows(id("("))); for (s, right) in [("(", "\\("), ("\n", "\\\\n")] { #expect(try write([(s, 5), ("n", 4), ("\\", 3)], right, h) == right) }                                    // the same in two words
+        // It gets what is missing and nothing on top: with `\\` instead of `\`, another backslash would be in the text, and `\new` is a line break and `ew`.
+        for (g, s, more, right) in [(h, "(", "\\\\", "\\("), (h, ".\\", "\\\\", "\\."), (g, "\\d", "\\\\\\", "\\\\d"), (g, "\n\n", "\\new", "\\n\\n"), (g, "\t", "\\text", "\\t"), (g, "\":", "\\\",", "\\\":")] { #expect(try write([(s, 5), (more, 4)], right, g) == right, "\(s)") }
+        #expect(try pick([("\"", 5), ("\\\",", 4), ("\\\"", 3)], g, insteadOf: quote) == "\\\"")
+        #expect(try write([(" \\\n", 5), ("\\n", 4)], " \\\\\\n", g) == " \\\\\\n")                     // a line of a shell script that goes on: a backslash and then a line break, not `\n`
+        #expect(try pick([("\",", 5), ("},", 4)], g) == "\",")                                          // here another member follows
+        for i in t.encode("x\", \"newText\": \"y") { g.wrote(i) }                                      // and here none: the text is over, although the comma is wrong
+        for how in [Sampling.greedy] + (0..<20).map({ Sampling(seed: $0) }) { #expect(try pick([("\",", 25), ("},", 12), ("\"},", 3), ("\"", 1)], g, how).hasPrefix("\"")) }
+        let both = try inList(#"[{"oldText": "a", "newText": "\"b\"}]"#); #expect(both.inText); #expect(try pick([("\",", 5), ("},", 4), ("\"}", 3)], both) == "\"},"); #expect(try pick([("\n", 5), ("\\n", 4)], both) == "\n")      // the same if the text may have ended without its quote
+        #expect(try pick([("},", 5), ("\",", 4), ("\"},", 3)], g) == "},"); #expect(try pick([("}\",", 5), ("\"},", 4), ("}\"", 3)], g) == "}\",");                 // the quote after the bracket instead of before it
+        #expect(try pick([("\",", 5)], g).hasPrefix("\""))
     }
 }

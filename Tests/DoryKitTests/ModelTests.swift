@@ -29,6 +29,7 @@ struct ModelTests {
             var last: [[Float]] = []
             for long in [false, true] {
                 try m.reset(loops: k); _ = try m.read(Array(ids[..<8]), sure: 1); m.keep(5)                                   // three wrong guesses, and four right ones to go through again
+                if long { _ = try m.read([ids[7]], sure: 0, all: true); m.keep(0) }                                             // and a token that is only tried
                 if long { _ = try m.read(text: Array(ids[5...])) } else { while m.seen < 281 { let n = min(m.seen < 256 ? 32 : 8, 281 - m.seen), at = m.seen; _ = try m.read(Array(ids[at..<at + n])); m.keep(n) } }
                 #expect(m.seen == 281); last.append(Array(try m.read([ids[7]]))); m.keep(1)
             }
@@ -222,6 +223,38 @@ struct ModelTests {
     @Test func callsTheToolItIsToldTo() async throws {
         var r = ask("Hello! How are you?"); r.tools = [ModelTests.weather, ModelTests.clock]; r.call = .function("get_time"); r.limit = 200; let x = try await all(r); #expect(x.calls.first?.name == "get_time"); #expect(x.text.isEmpty)
         r.call = .some; let y = try await all(r); #expect(y.calls.count >= 1); #expect(y.text.isEmpty)
+    }
+    static let table = "NAMES = [\n    (\"one\", \"eins\"),\n    (\"two\", \"zwei\"),\n    (\"three\", \"drei\"),\n]\n"
+    /// A list of objects, with texts full of quotes
+    @Test(arguments: [1, 4]) func callsWithAListOfObjects(_ k: Int) async throws {
+        var r = ask("names.py:\n\(ModelTests.table)\nReplace \"zwei\" by \"deux\" and \"drei\" by \"trois\", with one call of `edit` and two edits."); r.tools = [GuideTests.edit]; r.call = .some; r.limit = 400; r.loops = k
+        for seed in 0..<3 {
+            r.sampling = seed == 0 ? greedy : Sampling(seed: UInt64(seed)); let c = try #require(try await all(r).calls.first), edits = try #require(c.arguments["edits"]?.array, "\(c.arguments.compact)")
+            #expect(c.name == "edit" && c.arguments["path"]?.string != nil && c.arguments.object?.count == 2); #expect(!edits.isEmpty)
+            for e in edits { #expect(e.object?.map(\.key) == ["oldText", "newText"]); #expect(ModelTests.table.contains(e["oldText"]?.string ?? "?"), "\(e.compact)"); #expect((e["oldText"]?.string?.count ?? 0) > 2, "\(e.compact)") }
+        }
+    }
+    /// The model forgets the backslash before the first quote in this file. The word after it shows that, whether it was guessed or not.
+    @Test(arguments: [(1, 0), (2, 0), (2, 4)]) func guessingDoesNotChangeACall(_ k: Int, _ seed: UInt64) throws {
+        let m = ModelTests.model, w = ModelTests.words, tools = [GuideTests.edit], g = try Guide(nil, w, thinking: false, tools: tools, call: .some)
+        let q = w.encode(Prompt([Message(.user, "pairs.py:\nPAIRS = [\n    (\"one\", 1),\n    (\"two\", 2),\n    (\"three\", 3),\n]\n\nReplace \"one\" by \"ONE\" and \"three\" by \"THREE\", with one call of `edit`.")], tools: tools, think: false, call: .some))
+        let s = seed == 0 ? greedy : Sampling(seed: seed), slow = try m.write(after: q, limit: 120, loops: k, sampling: s, guide: g, guess: false), fast = try m.write(after: q, limit: 120, loops: k, sampling: s, guide: g), text = w.decode(slow.tokens)
+        #expect(text == w.decode(fast.tokens)); #expect(text.contains(#"(\"one\", 1)"#) && text.contains(#"(\"THREE\", 3)"#), "\(text)")
+    }
+    /// The model forgot the quote that ends the last text, so the end of the call has become part of it. If it could not stop there, it would write until it reaches the limit.
+    @Test(arguments: [1, 4]) func aCallCanEndInAText(_ k: Int) throws {
+        let m = ModelTests.model, w = ModelTests.words, tools = [GuideTests.edit], call = Prompt.Call.function("edit"); var g = try #require(try Guide(nil, w, thinking: false, tools: tools, call: call))
+        let q = w.encode(Prompt([Message(.user, "names.py:\n\(ModelTests.table)\nReplace \"zwei\" by \"deux\", with one call of `edit`.")], tools: tools, think: false, call: call))
+        let begun = w.encode("<parameter=path>\nnames.py\n</parameter>\n<parameter=edits>\n" + #"[{"oldText": "zwei", "newText": "deux}]\n</parameter>\n</function>\n"#, marks: false); for t in begun { #expect(g.allows(t)); g.wrote(t) }
+        for seed in 0..<3 { let a = try m.write(after: q + begun, limit: 60, loops: k, sampling: seed == 0 ? greedy : Sampling(seed: UInt64(seed)), guide: g); #expect(a.tokens.count < 60, "\(w.decode(a.tokens))") }
+    }
+    /// At a temperature at which it writes nonsense, and with words that were guessed ahead
+    @Test(arguments: [1, 4]) func keepsToTheToolWhateverItWrites(_ k: Int) throws {
+        let m = ModelTests.model, w = ModelTests.words, tools = [GuideTests.edit, GuideTests.run]
+        for (call, guess) in [(Prompt.Call.function("edit"), true), (.function("edit"), false), (.some, true)] {
+            let q = w.encode(Prompt([Message(.user, "Repeat with your tools: \(ModelTests.table)")], tools: tools, think: false, call: call)); var g = try #require(try Guide(nil, w, thinking: false, tools: tools, call: call))
+            let a = try m.write(after: q, limit: 60, loops: k, sampling: Sampling(temperature: 2.5, topP: 1, seed: 7), guide: g, guess: guess); for t in a.tokens { #expect(g.allows(t) || g.doubts(t) || g.endsEarly(t) && g.bracket == nil, "\(w.decode(a.tokens))"); g.wrote(t) }
+        }
     }
     @Test func followsASchema() async throws {
         let schema: JSON = ["type": "object", "properties": ["name": ["type": "string"], "population_millions": ["type": "number"], "continent": ["enum": ["Europe", "Asia", "Africa"]], "cities": ["type": "array", "items": ["type": "string"], "minItems": 2, "maxItems": 3]], "required": ["name", "population_millions", "continent", "cities"], "additionalProperties": false]

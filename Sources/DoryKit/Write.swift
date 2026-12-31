@@ -61,13 +61,20 @@ extension Dory {
                 while sure, g.count < room, !Dory.ends.contains(next) { let (t, p) = ahead.pick(try readDraft(next).baseAddress!, at: text.count + g.count); g.append(t); ahead.wrote(t); next = t; sure = p >= Dory.draftSure }
                 a.drafted += g.count
             }
-            let rows = try read([token] + g, sure: 1, all: true); var right = 0
+            let rows = try read([token] + g, sure: 1, all: true); var right = 0, kept = false
             while true {
-                token = picker.pick(rows.baseAddress! + right * Dory.words, at: text.count).token; picker.wrote(token); text.append(token); go = each(token)
-                if !go || Dory.ends.contains(token) || text.count - prompt.count >= limit || right == g.count || token != g[right] { break }
+                let scores = rows.baseAddress! + right * Dory.words; token = picker.pick(scores, at: text.count).token
+                if picker.doubts(token) {                             // the word after it shows whether it ends the text
+                    if right < g.count, token == g[right] { if !picker.endsText(token, before: scores + Dory.words) { token = picker.pick(scores, at: text.count, insteadOf: token).token } } else {
+                        let scores = Array(UnsafeBufferPointer(start: scores, count: Dory.words)); keep(1 + right); kept = true                   // not guessed: read it, but do not keep it yet
+                        if !picker.endsText(token, before: try read([token], sure: 0, all: true).baseAddress!) { token = picker.pick(scores, at: text.count, insteadOf: token).token }; keep(0)
+                    }
+                }
+                picker.wrote(token); text.append(token); go = each(token)
+                if kept || !go || Dory.ends.contains(token) || text.count - prompt.count >= limit || right == g.count || token != g[right] { break }
                 right += 1
             }
-            keep(1 + right); let wrote = Array(text[(text.count - 1 - right)...])
+            if !kept { keep(1 + right) }; let wrote = Array(text[(text.count - 1 - right)...])
             switch source {
             case .plain: a.calls.plain += 1; if guess { guesser.learn(right, wrote) }
             case .lookup: a.calls.lookup += 1; a.right.lookup += right; guesser.learn(right, wrote)

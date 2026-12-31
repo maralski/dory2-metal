@@ -75,8 +75,8 @@ In a stream, a tool call comes while the model writes it, so that an agent can s
 Texts come as the model writes them. Numbers, `true`, `false`, `null`, lists and objects come when they are complete, and so does a value that may still become one of them, because the tool's schema allows that or does not say what the value is. A text that
 contains `</parameter>` or `</function>` pauses there: with these marks the model also ends a text and a call, so what follows waits until the next one shows that it belongs to the text.
 
-All pieces of a whole call together are the JSON text that the same answer has without a stream, with one exception: if the model writes a parameter twice, the last value counts, but the pieces contain both, as the first one has already been sent. Most programs
-that read JSON take the last one, too. A call that has begun stays a call. Only if the model names no tool does what it wrote come as ordinary text.
+All pieces of a whole call together are the JSON text that the same answer has without a stream, with one exception, possible only where a call is [left alone](#the-form-of-tool-calls): if the model writes a parameter twice, the last value counts, but the
+pieces contain both, as the first one has already been sent. Most programs that read JSON take the last one, too. A call that has begun stays a call. Only if the model names no tool does what it wrote come as ordinary text.
 
 **A call that was cut off.** `max_tokens` or the end of the context can stop the model in the middle of a call. Then the answer says so, and of this call there is only the beginning. Do not run it: an agent would write a file that ends in the middle.
 
@@ -97,6 +97,28 @@ Enforced while the model writes: `type` (also several), `properties`, `required`
 
 **Not enforced**, and not reported either: limits on values such as `pattern`, `format`, `minimum`, `maxLength` or `uniqueItems`, and `prefixItems`. Check these yourself. A schema that cannot be followed at all (a reference to another file, `allOf` with several members, a definition that contains itself without end) is
 refused with status 400. Where an object names its `properties` and says nothing about `additionalProperties`, only the named ones are written. An answer that reaches `max_tokens` may stop in the middle of the JSON.
+
+## The form of tool calls
+
+A complete call has the form that the tool asks for, because words that would break it are ruled out while the model writes:
+
+- It calls a tool of the request, only with parameters that this tool has, each of them once, and with all that are `required`.
+- A parameter that has to be a list or an object, or `null` where that is allowed, is JSON that fits its schema. What is enforced there and what is not is the same as under [JSON Schema](#json-schema).
+
+This goes for all three APIs, for calls that `tool_choice` asks for and for those that the model decides on, also while it reasons. **Not guaranteed** is this:
+
+- All other values are plain text, and the model is free in what it writes there. If the schema asks for a number, `true` or one of several words and the model writes something else, the program gets a string.
+- Some tools are left alone: those that also take parameters they do not name (`additionalProperties` is `true` or a schema, or there are no `properties`), and those whose schema cannot be followed, offers a choice between several objects, or says more than is enforced
+  (`patternProperties`, `prefixItems` next to `items`, or one of `anyOf`, `oneOf`, `allOf` and `$ref` next to `properties`). Such a schema is no error here, as it is for the form of an answer. Where a list or an object can go on in more than 64 ways, for example with one of
+  100 allowed words, the rest of the call is left alone.
+- If a plain text contains `<parameter` itself, the rest of the call is left alone, because nobody can tell then where the text ends.
+- Now and then, the model ends a list or an object too early. If only the brackets at the end are missing, the server puts them in. But sometimes nobody can tell which brackets belong to the last text: because the model stops inside of it, because it ends with one of the
+  missing brackets, or because it lacks its quote and the last brackets are there twice. A refused call is better than a wrong text in a file, so the value then arrives as a string, which the program can refuse, and nothing is guaranteed for the rest of the call.
+
+The form says nothing about the content, and there the model makes mistakes of its own. In the texts of such JSON, it often forgets the backslash before a quote or the quote that ends the text, and between two objects of a list the bracket before the comma.
+What comes next shows what it meant. After a quote, a comma or a bracket shows that the text is over, and anything else that the quote is part of the text. If a text goes on with a comma or a bracket and then the next name, or the end of the value, its last quote is
+missing. The server goes by that: it puts in what the model forgot, and leaves out a comma after the last item. This helps with most of these mistakes, not with all, so a program should still check a text before it uses it, for example whether the text to replace is in the
+file.
 
 ## Long waits
 
