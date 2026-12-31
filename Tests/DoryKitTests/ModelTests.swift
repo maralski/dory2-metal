@@ -192,9 +192,11 @@ struct ModelTests {
         let b = try await all(after(talk, a.text)); #expect(b.answer.reused >= dory.lasting(talk, dory.tokens(of: talk))!); #expect(b.answer.reused < dory.next(talk, after: a.text).count - 1)
     }
 
-    func all(_ r: Assistant.Request) async throws -> (reasoning: String, text: String, calls: [ToolCall], finish: Assistant.Finish, answer: Answer) {
-        var x = (reasoning: "", text: "", calls: [ToolCall](), finish: Assistant.Finish.end, answer: Answer()), names: [String] = [], json: [String] = []       // calls as they are written
+    /// `cut`: the JSON text of a call that the limit cut off.
+    func all(_ r: Assistant.Request) async throws -> (reasoning: String, text: String, calls: [ToolCall], cut: String?, finish: Assistant.Finish, answer: Answer) {
+        var x = (reasoning: "", text: "", calls: [ToolCall](), cut: String?.none, finish: Assistant.Finish.end, answer: Answer()), names: [String] = [], json: [String] = []       // calls as they are written
         for try await p in try await ModelTests.dory.get().respond(to: r) { switch p { case .reasoning(let s): x.reasoning += s; case .text(let s): x.text += s; case .calling(_, let name): #expect(json.count == x.calls.count); json.append(""); names.append(name); case .arguments(let s): json[json.count - 1] += s; case .call(let c): x.calls.append(c); case .done(let f, let a): x.finish = f; x.answer = a } }
+        if json.count > x.calls.count { x.cut = json.removeLast(); names.removeLast(); #expect(x.finish == .limit); #expect(throws: JSON.Mistake.self) { try JSON(parsing: x.cut!) } }
         #expect(names == x.calls.map(\.name) && json == x.calls.map(\.arguments.compact)); return x
     }
     func ask(_ q: String, think: Bool = false) -> Assistant.Request { var r = Assistant.Request([Message(.user, q)]); r.think = think; r.sampling = greedy; r.limit = 1500; return r }
@@ -233,6 +235,16 @@ struct ModelTests {
         var r = ask("Count from 1 to 20, separated by commas."); r.stop = ["7"]; let x = try await all(r); #expect(x.finish == .stop("7")); #expect(x.text.contains("6")); #expect(!x.text.contains("7"))
         r.stop = []; r.limit = 5; let y = try await all(r); #expect(y.finish == .limit); #expect(y.answer.tokens.count == 5)
         r.limit = nil; r.input = .conversation([Message(.user, String(repeating: "word ", count: 70_000))]); await #expect(throws: DoryError.self) { try await all(r) }
+    }
+    /// A program can allow too few tokens for a long call. What there is of it then is no call, or half a file would be written.
+    @Test func doesNotCallWhatTheLimitCutOff() async throws {
+        var r = ask("Write the numbers from 1 to 50 to numbers.txt, one per line."); r.tools = [Tool(name: "write", description: "Writes a file", parameters: ["type": "object", "properties": ["path": ["type": "string"], "content": ["type": "string"]], "required": ["path", "content"]])]
+        let whole = try await all(r), json = try #require(whole.calls.first?.arguments.compact); #expect(whole.finish == .calls && whole.cut == nil); #expect(whole.calls[0].arguments["content"]?.string?.contains("50") == true)
+        r.limit = whole.answer.tokens.count / 2; let half = try await all(r), cut = try #require(half.cut); #expect(half.finish == .limit && half.calls.isEmpty); #expect(cut.contains("content") && json.hasPrefix(cut) && cut != json)
+        // A whole call before it does not make the answer complete. It is when the last mark of the last call is there, even if the model wanted to say more.
+        r = ask("What is the weather in Oslo, and what time is it there? Ask for both at once."); r.tools = [ModelTests.weather, ModelTests.clock]; let both = try await all(r), ends = both.answer.tokens.indices.filter { both.answer.tokens[$0] == OutputParser.callEnd }
+        try #require(both.calls.map(\.name) == ["get_weather", "get_time"] && ends.count == 2); r.limit = ends[1]; let one = try await all(r); #expect(one.finish == .limit && one.calls.map(\.name) == ["get_weather"] && one.cut != nil)
+        r.limit = ends[1] + 1; let two = try await all(r); #expect(two.finish == .calls && two.calls.map(\.arguments) == both.calls.map(\.arguments) && two.cut == nil)
     }
     @Test func theSameSeedGivesTheSameAnswer() async throws { var r = ask("Invent a name for a boat."); r.sampling = Sampling(); r.sampling.seed = 5; r.limit = 40; let a = try await all(r), b = try await all(r); #expect(a.text == b.text) }
     @Test func aWrongRequestDoesNotWaitForItsTurn() async throws {

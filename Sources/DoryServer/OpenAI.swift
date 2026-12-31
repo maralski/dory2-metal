@@ -27,8 +27,9 @@ extension API {
         let id = API.id("chatcmpl-"), name = x["model"]?.string ?? API.model, now = Int(Date().timeIntervalSince1970)
 
         guard try f.bool("stream") == true else {
-            let w = try await whole(r, out); var m: [JSON.Member] = [.init("role", "assistant"), .init("content", w.text.isEmpty && !w.calls.isEmpty ? nil : .string(w.text))]
-            if !w.reasoning.isEmpty { m.append(.init("reasoning_content", .string(w.reasoning))) }; if !w.calls.isEmpty { m.append(.init("tool_calls", .array(w.calls.map { API.call($0.id, $0.name, $0.arguments.compact) }))) }
+            let w = try await whole(r, out); var calls = w.calls.map { API.call($0.id, $0.name, $0.arguments.compact) }; if let c = w.unfinished { calls.append(API.call(c.id, c.name, c.arguments)) }
+            var m: [JSON.Member] = [.init("role", "assistant"), .init("content", w.text.isEmpty && !calls.isEmpty ? nil : .string(w.text))]
+            if !w.reasoning.isEmpty { m.append(.init("reasoning_content", .string(w.reasoning))) }; if !calls.isEmpty { m.append(.init("tool_calls", .array(calls))) }
             return try await out.send(["id": .string(id), "object": "chat.completion", "created": JSON(now), "model": .string(name), "choices": [["index": 0, "message": .object(m), "logprobs": nil, "finish_reason": .string(API.reason(w.finish))]], "usage": API.usage(w.answer, r)])
         }
         let withUsage = x.given("stream_options")?["include_usage"]?.bool ?? false

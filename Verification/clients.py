@@ -9,9 +9,9 @@
     uv run Verification/clients.py [http://127.0.0.1:8427]
 """
 import json, sys, traceback
-from anthropic import Anthropic
+from anthropic import Anthropic, beta_tool
 from ollama import Client
-from openai import BadRequestError, NotFoundError, OpenAI
+from openai import BadRequestError, LengthFinishReasonError, NotFoundError, OpenAI
 from pydantic import BaseModel
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8427"
@@ -22,6 +22,12 @@ COLD = {"extra_body": {"temperature": 0}}                    # their library has
 checks = []
 def check(f): checks.append(f); return f
 def grows(pieces, whole): assert len(pieces) > 2 and "".join(pieces) == whole, pieces       # a call comes while it is being written
+LONG, FILE = "Write the numbers from 1 to 50 to numbers.txt, one per line. Use the tool.", {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}
+def half(s):                                                 # of a call that max_tokens cut off, there is only the beginning, and its JSON text is not closed
+    assert s.startswith('{"') and '"content":"1' in s, s
+    try: json.loads(s)
+    except ValueError: return
+    raise AssertionError(s)
 class City(BaseModel):
     name: str
     country: str
@@ -44,6 +50,15 @@ def openai_chat_tools():
     with oai.chat.completions.stream(model=M, messages=talk[:1], tools=tools, tool_choice="required", temperature=0) as s:
         pieces = [e.arguments_delta for e in s if e.type == "tool_calls.function.arguments.delta"]; a = s.get_final_completion().choices[0].message.tool_calls[0].function.arguments; assert "Oslo" in a; grows(pieces, a)
 @check
+def openai_chat_cut_off():
+    ask = dict(model=M, messages=[{"role": "user", "content": LONG}], tools=[{"type": "function", "function": {"name": "write", "description": "Writes a file", "parameters": FILE}}], temperature=0, max_tokens=80)
+    c = oai.chat.completions.create(**ask).choices[0]; assert c.finish_reason == "length"; half(c.message.tool_calls[0].function.arguments)
+    parts = [p.choices[0] for p in oai.chat.completions.create(**ask, stream=True)]; assert parts[-1].finish_reason == "length"; half("".join(t.function.arguments for p in parts for t in p.delta.tool_calls or []))
+    try:
+        with oai.chat.completions.stream(**ask) as s: [e for e in s]; s.get_final_completion()
+    except LengthFinishReasonError: return                   # this part of the library looks at the reason by itself
+    raise AssertionError("took half a call for a whole one")
+@check
 def openai_chat_parse():
     c = oai.chat.completions.parse(model=M, messages=[{"role": "user", "content": "Describe the city of Lyon."}], response_format=City, temperature=0).choices[0].message.parsed; assert c.name == "Lyon" and c.country == "France"
 @check
@@ -63,6 +78,13 @@ def openai_responses_tools():
         pieces = [e.delta for e in s if e.type == "response.function_call_arguments.delta"]; r = s.get_final_response()
     call = next(o for o in r.output if o.type == "function_call"); grows(pieces, call.arguments); talk = [{"role": "user", "content": QUESTION}] + [o.model_dump(exclude_none=True) for o in r.output] + [{"type": "function_call_output", "call_id": call.call_id, "output": "-7 degrees, snow"}]
     assert "7" in oai.responses.create(model=M, input=talk, tools=tools, temperature=0).output_text
+@check
+def openai_responses_cut_off():
+    ask = dict(model=M, input=LONG, tools=[{"type": "function", "name": "write", "description": "Writes a file", "parameters": FILE, "strict": False}], temperature=0, max_output_tokens=80)
+    with oai.responses.stream(**ask) as s: last = [e for e in s][-1]
+    assert last.type == "response.incomplete"
+    for r in [oai.responses.create(**ask), last.response]: assert r.status == r.output[-1].status == "incomplete" and r.incomplete_details.reason == "max_output_tokens"; half(r.output[-1].arguments)
+    assert oai.responses.create(model=M, input="Thank you.", previous_response_id=r.id, temperature=0).status == "completed"
 @check
 def openai_responses_parse(): assert oai.responses.parse(model=M, input="Describe the city of Lyon.", text_format=City, temperature=0).output_parsed.country == "France"
 @check
@@ -88,6 +110,17 @@ def anthropic_tools():
     use = next(b for b in r.content if b.type == "tool_use"); grows(pieces, json.dumps(use.input, separators=(",", ":"))); assert r.stop_reason == "tool_use" and "Oslo" in use.input["city"]
     talk += [{"role": "assistant", "content": r.content}, {"role": "user", "content": [{"type": "tool_result", "tool_use_id": use.id, "content": "-7 degrees, snow"}]}]; assert "7" in ant.messages.create(model=M, max_tokens=2000, messages=talk, tools=tools, **COLD).content[-1].text
 @check
+def anthropic_cut_off():
+    ask, ran = dict(model=M, max_tokens=80, messages=[{"role": "user", "content": LONG}], **COLD), []; tools = [{"name": "write", "description": "Writes a file", "input_schema": FILE}]
+    r = ant.messages.create(**ask, tools=tools); assert r.stop_reason == "max_tokens" and r.content[-1].type == "tool_use" and r.content[-1].input == {}
+    with ant.messages.stream(**ask, tools=tools) as s: half("".join(e.partial_json for e in s if e.type == "input_json")); r = s.get_final_message()
+    assert r.stop_reason == "max_tokens" and r.content[-1].type == "tool_use" and "content" not in r.content[-1].input
+    @beta_tool
+    def write(path: str, content: str) -> str:
+        """Writes a file"""
+        ran.append(path); return "done"
+    assert ant.beta.messages.tool_runner(**ask, tools=[write]).until_done().stop_reason == "max_tokens" and not ran
+@check
 def anthropic_count(): assert ant.messages.count_tokens(model=M, messages=[{"role": "user", "content": "Hello"}]).input_tokens > 5
 
 @check
@@ -100,6 +133,12 @@ def ollama_tools():
         """Weather in a city"""
     r = oll.chat(M, [{"role": "user", "content": QUESTION}], tools=[get_weather], options={"temperature": 0}); assert "Oslo" in r.message.tool_calls[0].function.arguments["city"]
     r = oll.chat(M, [{"role": "user", "content": QUESTION}, r.message, {"role": "tool", "tool_name": "get_weather", "content": "-7 degrees, snow"}], tools=[get_weather], options={"temperature": 0}); assert "7" in r.message.content
+@check
+def ollama_cut_off():
+    def write(path: str, content: str) -> str:
+        """Writes a file"""
+    ask = dict(model=M, messages=[{"role": "user", "content": LONG}], tools=[write], think=False, options={"temperature": 0, "num_predict": 80})
+    for parts in [[oll.chat(**ask)], list(oll.chat(**ask, stream=True))]: assert parts[-1].done_reason == "length" and not any(p.message.tool_calls for p in parts)
 @check
 def ollama_rest():
     assert City.model_validate_json(oll.generate(M, "Describe the city of Lyon.", format=City.model_json_schema(), think=False, options={"temperature": 0}).response).country == "France"

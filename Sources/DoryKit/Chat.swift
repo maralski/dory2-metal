@@ -136,9 +136,11 @@ struct OutputParser {
         default: return pieces(stream.add(token))
         }
     }
-    /// What is left when the model has stopped.
-    mutating func end() -> [Piece] {
-        if place == .call { return finishCall() }
+    /// Whether the model is in the middle of a call.
+    var isInCall: Bool { place == .call }
+    /// What is left when the model has stopped. `cut`: it has not ended its answer, the limit has stopped it.
+    mutating func end(cut: Bool = false) -> [Piece] {
+        if place == .call { if cut { place = .text; return reader.cut() }; return finishCall() }
         defer { space = "" }; return pieces(stream.rest())
     }
     private mutating func finishCall() -> [Piece] { place = .text; space = ""; return reader.add(stream.rest(), last: true) }
@@ -189,7 +191,7 @@ struct OutputParser {
 /// the whole call. Only a parameter that comes twice is in them twice: the last value counts, but the first one is out by then. Most programs that read JSON take the last one, too.
 ///
 /// Text without a name is no call and becomes ordinary text. That cannot happen to a call that was announced: whatever comes after the name can be read. What is no parameter is
-/// left out, and if the model stops in the middle of a value, the value ends there.
+/// left out, and if the model ends its answer in the middle of a value, the value ends there. If the limit stops it, the call stays unfinished; see `cut`.
 struct CallReader {
     private let tools: [Tool], id = ToolCall.newID()
     private var name: String?, members: [JSON.Member] = [], json = ""
@@ -215,6 +217,16 @@ struct CallReader {
         else if key != nil, !isOut, OutputParser.staysText(value, schema) { isOut = true; json += "\""; JSON.escape(value, &json) }
         if !json.isEmpty { out.append(.arguments(json)); json = "" }
         if last { out.append(.call(ToolCall(id: id, name: name, arguments: .object(members)))) }; return out
+    }
+    /// What is left when the limit has stopped the model in the middle of the call: nothing that would end it. The whole call does not come, and its JSON text stays unfinished, as OpenAI and
+    /// Anthropic leave it, too. What is out cannot be taken back, but no program may take it for a whole call. Codex 0.177 and Claude Code 2.1 run a call whose JSON text is closed even if the
+    /// answer says that it was cut off, and half a file is written. They refuse one that is not closed, and so does whatever else reads JSON strictly.
+    ///
+    /// Some programs, pi among them, take no text at all for a call without arguments, so there is always the first brace. Without a complete name the call was never announced, and its beginning is no answer.
+    func cut() -> [OutputParser.Piece] {
+        if let name, !name.isEmpty { return members.isEmpty && key == nil ? [.arguments("{")] : [] }
+        let start = "<function=", begun = (all + raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        return name == nil && (start.hasPrefix(begun) || begun.hasPrefix(start)) ? [] : [.text("<tool_call>" + all + raw)]
     }
     /// The word in `<function=NAME>` or `<parameter=KEY>`, once its ">" has come.
     private mutating func word(after start: String, _ c: Character) -> String? {

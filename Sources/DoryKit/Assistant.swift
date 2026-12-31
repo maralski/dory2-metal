@@ -72,9 +72,13 @@ public actor Assistant {
         public init(_ conversation: [Message]) { input = .conversation(conversation) }
         public init(continuing text: String) { input = .text(text) }
     }
+    /// Why an answer ended. `limit`: it reached `Request.limit` or the end of the context, perhaps in the middle of a call. `calls`: the model waits for the results of its calls, and all of them are whole.
     public enum Finish: Sendable, Equatable { case end, limit, stop(String), calls }
     /// What the model writes, piece by piece. A call is announced with `calling` as soon as its name is there. Then the JSON text of its arguments comes bit by bit in `arguments`, and at the
     /// end all of it in `call`, which is enough for a program that does not want to show the call while it is being written. Calls come one after the other.
+    ///
+    /// If the limit stops the model in the middle of a call, its `call` never comes and the JSON text stays unfinished. So half a call cannot be run by mistake. The answer then ends with `limit`,
+    /// even if there are whole calls before this one.
     public enum Output: Sendable { case reasoning(String), text(String), calling(id: String, name: String), arguments(String), call(ToolCall), done(Finish, Answer) }
 
     /// Answers piece by piece. The last piece says why the answer ended and what it took. Stop reading, or cancel the task that reads, to stop the model.
@@ -153,9 +157,10 @@ public actor Assistant {
             return found == nil && !Task.isCancelled
         }
         try Task.checkCancellation()
-        if chat { send(parser.end()) } else { let s = plain.rest(); if !s.isEmpty { send([.text(s)]) } }
+        let cut = !ended && parser.isInCall                             // the limit struck in the middle of a call
+        if chat { send(parser.end(cut: cut)) } else { let s = plain.rest(); if !s.isEmpty { send([.text(s)]) } }
         if found == nil { say(stops.rest()) }
-        out.yield(.done(found.map { .stop($0) } ?? (called ? .calls : ended ? .end : .limit), a))
+        out.yield(.done(found.map { .stop($0) } ?? (cut ? .limit : called ? .calls : ended ? .end : .limit), a))
         // After a call come its results, and after an answer that was cut off perhaps the same prompt again
         if r.goesOn, chat, !called, ended || found != nil { out.finish(); let next = next(r, after: said); if next.count < context { model.expect(next) } }
     }

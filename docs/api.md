@@ -67,7 +67,7 @@ In a stream, a tool call comes while the model writes it, so that an agent can s
 
 | | The call begins | Its arguments | The call is complete |
 |---|---|---|---|
-| Chat Completions | `tool_calls` with an `index`, the `id` and the name | `tool_calls` with the same `index` and a piece of `arguments` | with the next `index` or the `finish_reason` |
+| Chat Completions | `tool_calls` with an `index`, the `id` and the name | `tool_calls` with the same `index` and a piece of `arguments` | with the next `index` or the `finish_reason` `tool_calls` |
 | Responses | `response.output_item.added` | `response.function_call_arguments.delta` | `response.function_call_arguments.done` and `response.output_item.done`, both with all arguments |
 | Messages | `content_block_start` | `content_block_delta` with `input_json_delta` | `content_block_stop` |
 | Ollama | | | one line with the whole call |
@@ -75,8 +75,21 @@ In a stream, a tool call comes while the model writes it, so that an agent can s
 Texts come as the model writes them. Numbers, `true`, `false`, `null`, lists and objects come when they are complete, and so does a value that may still become one of them, because the tool's schema allows that or does not say what the value is. A text that
 contains `</parameter>` or `</function>` pauses there: with these marks the model also ends a text and a call, so what follows waits until the next one shows that it belongs to the text.
 
-All pieces of a call together are the JSON text that the same answer has without a stream, with one exception: if the model writes a parameter twice, the last value counts, but the pieces contain both, as the first one has already been sent. Most programs
+All pieces of a whole call together are the JSON text that the same answer has without a stream, with one exception: if the model writes a parameter twice, the last value counts, but the pieces contain both, as the first one has already been sent. Most programs
 that read JSON take the last one, too. A call that has begun stays a call. Only if the model names no tool does what it wrote come as ordinary text.
+
+**A call that was cut off.** `max_tokens` or the end of the context can stop the model in the middle of a call. Then the answer says so, and of this call there is only the beginning. Do not run it: an agent would write a file that ends in the middle.
+
+| | How the answer ends | The call |
+|---|---|---|
+| Chat Completions | `finish_reason` is `length` | `arguments` is unfinished JSON text |
+| Responses | `status` is `incomplete`, for the answer and for the call | `arguments` is unfinished JSON text, also in the two `done` events |
+| Messages, stream | `stop_reason` is `max_tokens` | unfinished JSON text, and no `content_block_stop` |
+| Messages, no stream | `stop_reason` is `max_tokens` | `input` is empty |
+| Ollama | `done_reason` is `length` | missing |
+
+This is also what OpenAI and Anthropic send. In the last two rows the arguments are an object, and half of them would look like all of them, so none are there. Calls before this one in the same answer are complete. If the limit strikes before the model has named the tool, there is nothing of the
+call. A program that completes the JSON text by itself, for example to show a file as it grows, has to look at the end of the answer before it runs the call.
 
 ## JSON Schema
 

@@ -28,7 +28,7 @@ extension API {
         for try await p in pieces {
             let v: JSON
             switch p { case .reasoning(let s): v = line(piece("", s, []), false); case .text(let s): v = line(piece(s, nil, []), false); case .call(let c): v = line(piece("", nil, [c]), false); case .done(let f, let a): v = line(piece("", nil, []), true, end(f, a))
-            case .calling, .arguments: continue }                        // Ollama sends a call as a whole
+            case .calling, .arguments: continue }                        // Ollama sends a call as a whole. So one that was cut off is not there: with an object for arguments, it would look whole.
             try await out.write(v.compact + "\n")
         }
         try await out.end()

@@ -27,13 +27,14 @@ final class Echo: Backend, @unchecked Sendable {
                 out.yield(.calling(id: "call_1", name: "add")); out.yield(.arguments(#"{"a":"#)); out.yield(.arguments(#"1,"b":"zw"#)); out.yield(.arguments(#"ei"}"#)); out.yield(.call(ToolCall(id: "call_1", name: "add", arguments: ["a": 1, "b": "zwei"])))
                 out.yield(.calling(id: "call_2", name: "now")); out.yield(.arguments("{}")); out.yield(.call(ToolCall(id: "call_2", name: "now", arguments: [:]))); out.yield(.done(.calls, a)); return out.finish()
             }
-            if q.contains("<tool_call>") {                                                 // calls as the model writes them, three characters at a time
-                for (i, raw) in q.components(separatedBy: "<tool_call>").enumerated() {
+            if q.contains("<tool_call>") {                                                 // calls as the model writes them, three characters at a time. At ✂ the limit strikes.
+                let cut = q.hasSuffix("✂"), parts = (cut ? String(q.dropLast()) : q).components(separatedBy: "<tool_call>")
+                for (i, raw) in parts.enumerated() {
                     if i == 0 { if !raw.isEmpty { out.yield(.text(raw)) }; continue }; var reader = CallReader(r.tools), rest = Array(raw.unicodeScalars)[...], pieces: [OutputParser.Piece] = []
-                    while !rest.isEmpty { var s = ""; s.unicodeScalars.append(contentsOf: rest.prefix(3)); rest = rest.dropFirst(3); pieces += reader.add(s) }; pieces += reader.add("", last: true)
+                    while !rest.isEmpty { var s = ""; s.unicodeScalars.append(contentsOf: rest.prefix(3)); rest = rest.dropFirst(3); pieces += reader.add(s) }; pieces += cut && i == parts.count - 1 ? reader.cut() : reader.add("", last: true)
                     for p in pieces { switch p { case .reasoning(let s): out.yield(.reasoning(s)); case .text(let s): out.yield(.text(s)); case .calling(let id, let name): out.yield(.calling(id: id, name: name)); case .arguments(let s): out.yield(.arguments(s)); case .call(let c): out.yield(.call(c)) } }
                 }
-                out.yield(.done(.calls, a)); return out.finish()
+                out.yield(.done(cut ? .limit : .calls, a)); return out.finish()
             }
             out.yield(.text("You said: ")); out.yield(.text(q + " 🙂")); out.yield(.done(q == "limit" ? .limit : q == "stop" ? .stop("END") : .end, a)); out.finish()
         }
@@ -307,6 +308,75 @@ final class Echo: Backend, @unchecked Sendable {
             let s = URLSession(configuration: .ephemeral), (bytes, _) = try await s.bytes(for: r); var n = 0; for try await l in bytes.lines where l.hasPrefix("data: ") && l.contains("on and ") { n += 1; if n > 5 { break } }; #expect(n > 5); #expect(!echo.stopped); s.invalidateAndCancel()
             for _ in 0..<200 where !echo.stopped { try await Task.sleep(nanoseconds: 10_000_000) }; #expect(echo.stopped)
             #expect(calls(path, try await get(u, path, method: "POST", body: ask(path, "call", stream: true).compact).events).map { $0.pieces.joined() } == [#"{"a":1,"b":"zwei"}"#, "{}"])          // and it is there for the next one
+        }
+    }
+
+    // MARK: calls that the limit cuts off
+
+    /// An answer with a whole call, and one that ends in the middle of a call
+    private static let one = "<tool_call>\n<function=write>\n<parameter=path>\na.txt\n</parameter>\n</function>\n", half = "<tool_call>\n<function=write>\n<parameter=path>\nb.html\n</parameter>\n<parameter=content>\n<style>\n\"b✂"
+    private static let whole = #"{"path":"a.txt"}"#, open = #"{"path":"b.html","content":"<style>\n\""#
+
+    /// What there is of the call comes, but its JSON text stays open, and the answer says that the limit was reached. Otherwise an agent would write half a file. Whole calls before it are not harmed.
+    @Test(arguments: ["/v1/chat/completions", "/v1/responses", "/v1/messages"], [true, false]) func saysWhenACallWasCutOff(_ path: String, _ stream: Bool) async throws {
+        for (q, want, said) in [("I write it." + Self.half, [Self.open], "I write it."), (Self.half, [Self.open], ""), (Self.one + Self.half, [Self.whole, Self.open], ""), ("<tool_call>\n<function=write>\n✂", ["{"], ""), (Self.one + "<tool_call>\n<function=wri✂", [Self.whole], "")] {
+            let got = try await post(path, ask(path, q, stream: stream)), events = got.events.map(\.1), x = got.json; var reasons: [JSON], text: String
+            if stream {
+                #expect(calls(path, got.events).map { $0.pieces.joined() } == want); text = events.compactMap { ($0["choices"]?.array?.first?["delta"]?["content"] ?? ($0["type"] == "response.output_text.delta" ? $0["delta"] : $0["delta"]?["text"]))?.string }.joined()
+                reasons = events.compactMap { $0["choices"]?.array?.first?["finish_reason"] ?? $0["delta"]?["stop_reason"] ?? $0["response"]?["incomplete_details"]?["reason"] }.filter { $0 != nil }
+            } else {
+                // Where the arguments are an object, half of them would look whole. So they are missing, as with Anthropic.
+                #expect(calls(path, x).map(\.arguments) == want.map { path == "/v1/messages" && $0.last != "}" ? "{}" : $0 }); #expect(calls(path, x).allSatisfy { $0.name == "write" })
+                let message = x["choices"]?.array?[0]["message"], parts = path == "/v1/responses" ? x["output"]?.array?.filter { $0["type"] == "message" }.flatMap { $0["content"]?.array ?? [] } : x["content"]?.array
+                text = message.map { $0["content"]?.string ?? "" } ?? (parts ?? []).compactMap { $0["text"]?.string }.joined(); if let message { #expect((message["content"] == JSON.null) == said.isEmpty) }
+                reasons = [x["choices"]?.array?[0]["finish_reason"] ?? x["stop_reason"] ?? x["incomplete_details"]?["reason"] ?? "?"]
+            }
+            #expect(reasons == [path == "/v1/chat/completions" ? "length" : path == "/v1/messages" ? "max_tokens" : "max_output_tokens"], "\(q)"); #expect(text == said)
+        }
+    }
+    /// OpenAI ends the item of such a call like any other one, but calls it incomplete.
+    @Test func responsesCallItIncomplete() async throws {
+        func short(_ items: JSON?) -> [[String?]] { (items?.array ?? []).filter { $0["type"] != "reasoning" }.map { [$0["type"]?.string, $0["status"]?.string, $0["arguments"]?.string ?? $0["content"]?.array?[0]["text"]?.string] } }
+        for (q, want) in [("I write it." + Self.half, [["message", "completed", "I write it."], ["function_call", "incomplete", Self.open]]), (Self.half, [["function_call", "incomplete", Self.open]]),
+                          (Self.one + Self.half, [["function_call", "completed", Self.whole], ["function_call", "incomplete", Self.open]]), (Self.one + "<tool_call>\n✂", [["function_call", "completed", Self.whole]]), ("limit", [["message", "incomplete", "You said: limit 🙂"]])] {
+            let x = try await post("/v1/responses", ask("/v1/responses", q, stream: false)).json; #expect(x["status"] == "incomplete"); #expect(short(x["output"]) == want)
+            let e = try await post("/v1/responses", ask("/v1/responses", q, stream: true)).events, last = try #require(e.last); #expect(last.0 == "response.incomplete" && last.1["response"]?["status"] == "incomplete"); #expect(short(last.1["response"]?["output"]) == want)
+            #expect(JSON.array(e.filter { $0.0 == "response.output_item.done" }.compactMap { $0.1["item"] }) == last.1["response"]?["output"]); #expect(e.filter { $0.0 == "response.function_call_arguments.done" }.map { $0.1["arguments"]?.string } == want.filter { $0[0] == "function_call" }.map { $0[2] })
+        }
+    }
+    /// The model never made the call, so it does not find it in the conversation when that goes on.
+    @Test(arguments: [true, false]) func responsesForgetTheCallThatWasCutOff(_ stream: Bool) async throws {
+        try await with { (u: URL) async throws -> Void in
+            let got = try await get(u, "/v1/responses", method: "POST", body: ask("/v1/responses", "Both." + Self.one + Self.half, stream: stream).compact), id = try #require((stream ? got.events.last?.1["response"] : got.json)?["id"])
+            _ = try await get(u, "/v1/responses", method: "POST", body: (["previous_response_id": id, "input": "Go on."] as JSON).compact)
+            guard case .conversation(let m) = echo.last.input else { Issue.record(); return }; #expect(m.map(\.role) == [.user, .assistant, .user]); #expect(m[1].text == "Both."); #expect(m[1].calls.map(\.arguments.compact) == [Self.whole])
+        }
+    }
+    /// A program can keep such a call and send it back with what it says about it, as Codex does. That must not stop the conversation. The model then sees what it had written.
+    @Test func takesBackACallThatWasCutOff() async throws {
+        let said: JSON = "Cut off. Try again.", text: JSON = .string(Self.open), q: JSON = ["role": "user", "content": "Write it."]
+        for (path, talk, want) in [
+            ("/v1/chat/completions", ["messages": [q, ["role": "assistant", "content": nil, "tool_calls": [["id": "x", "type": "function", "function": ["name": "write", "arguments": text]]]], ["role": "tool", "tool_call_id": "x", "content": said]]], ["arguments": text]),
+            ("/v1/responses", ["input": [q, ["type": "function_call", "id": "fc_1", "status": "incomplete", "call_id": "x", "name": "write", "arguments": text], ["type": "function_call_output", "call_id": "x", "output": said]]], ["arguments": text]),
+            ("/v1/messages", ["max_tokens": 9, "messages": [q, ["role": "assistant", "content": [["type": "tool_use", "id": "x", "name": "write", "input": [:]]]], ["role": "user", "content": [["type": "tool_result", "tool_use_id": "x", "is_error": true, "content": said]]]]], [:]),
+        ] as [(String, JSON, JSON)] {
+            #expect(try await post(path, talk).status == 200, "\(path)"); guard case .conversation(let m) = echo.last.input else { Issue.record(); return }
+            #expect(m.map(\.role) == [.user, .assistant, .tool], "\(path)"); #expect(m[1].calls.map(\.name) == ["write"] && m[1].calls[0].arguments == want, "\(path)"); #expect(m[2].text.contains("Cut off."), "\(path)")
+        }
+    }
+    /// With Anthropic, only the block of a call that was cut off has no end. Claude Code then drops the call and goes on by itself.
+    @Test func messagesDoNotEndTheBlockOfACallThatWasCutOff() async throws {
+        for (q, begun, ended) in [("I write it." + Self.half, 2, [0]), (Self.one + Self.half, 2, [0]), ("<tool_call>\n<function=write>\n✂", 1, []), ("I write it.<tool_call>\n<func✂", 1, [0]), ("limit", 1, [0])] {
+            let e = try await post("/v1/messages", ask("/v1/messages", q, stream: true)).events; func blocks(_ kind: String) -> [Int?] { e.filter { $0.0 == kind }.map { $0.1["index"]?.int } }
+            #expect(blocks("content_block_start") == Array(0..<begun) && blocks("content_block_stop") == ended, "\(q)"); #expect(e.suffix(2).map(\.0) == ["message_delta", "message_stop"])
+        }
+    }
+    /// Ollama's own API sends the arguments as an object, which always looks whole. So the call is not there at all.
+    @Test(arguments: [true, false]) func ollamaLeavesOutACallThatWasCutOff(_ stream: Bool) async throws {
+        for (q, want) in [("I write it." + Self.half, []), (Self.one + Self.half, [["path": "a.txt"]])] as [(String, [JSON])] {
+            let lines = try await post("/api/chat", ["messages": user(.string(q)), "think": false, "stream": .bool(stream)]).text.split(separator: "\n").map { try JSON(parsing: String($0)) }
+            let calls: [JSON] = lines.flatMap { $0["message"]?["tool_calls"]?.array ?? [] }, given: [JSON] = calls.compactMap { $0["function"]?["arguments"] }; #expect(given == want && calls.count == want.count)
+            #expect(lines.last?["done_reason"] == "length" && lines.last?["done"] == true); #expect(lines.compactMap { $0["message"]?["content"]?.string }.joined() == (want.isEmpty ? "I write it." : ""))
         }
     }
 

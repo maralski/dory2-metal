@@ -167,6 +167,41 @@ private func readAtOnce(_ raw: String, _ tools: [Tool]) -> ToolCall? {
     @Test(arguments: ["no call", "<function=", "<function=write", "<function=>\n<parameter=path>\na\n</parameter>\n</function>", #"{"name": "write", "arguments": {"path": "a>b"}}"#]) func whatHasNoNameIsText(_ raw: String) {
         let x = Self.read(raw.map { String($0) }, [Self.write]); #expect(x.name == nil && x.call == nil && x.json.joined().isEmpty); #expect(x.text == "<tool_call>" + raw); #expect(Self.read([], [Self.write]).text.isEmpty)
     }
+
+    // MARK: calls that the limit cuts off
+
+    /// The limit can strike anywhere. The whole call does not come then, and the JSON text is only the beginning of what it would have been, so that no program can take it for all of it.
+    @Test(arguments: [
+        "\n<function=write>\n<parameter=path>\na.txt\n</parameter>\n<parameter=mode>\n420\n</parameter>\n<parameter=tags>\n[\"a\", 1]\n</parameter>\n<parameter=content>\n\nsay \"hi\"\n\n</p> 👍🏽 </parameter> \\\n</parameter>\n</function>\n",
+        "<function=now>\n</function>", "<function=write>\n<parameter=content>\n</parameter>\n</function>\n<function=x>",
+    ]) func aCallThatIsCutOffStaysOpen(_ raw: String) throws {
+        let whole = Self.read([raw], [Self.write]), all = whole.json.joined(); var r = CallReader([Self.write]), name: String?, json = ""; #expect(try JSON(parsing: all) == whole.call?.arguments)
+        for c in Array(raw.unicodeScalars).map({ String($0) }) + [""] {
+            let left = r.cut()                                              // here the limit strikes
+            if name == nil { #expect(left.isEmpty) } else {
+                #expect(left == (json.isEmpty ? [.arguments("{")] : [])); let open = json.isEmpty ? "{" : json
+                #expect(all.unicodeScalars.starts(with: open.unicodeScalars) && open != all); #expect(throws: JSON.Mistake.self) { try JSON(parsing: open) }
+            }
+            for p in r.add(c) { switch p { case .calling(_, let n): name = n; case .arguments(let s): json += s; default: Issue.record("\(p) before the end") } }
+        }
+        #expect(name == whole.name)
+    }
+    /// The beginning of a call is no answer, even if its name is not there yet. Whatever else the model wrote is text, as always.
+    @Test func whatIsCutOffBeforeTheNameIsLeftOut() {
+        func cut(_ raw: String, start: String = "") -> [OutputParser.Piece] { var r = CallReader([Self.write], start: start); return r.add(raw) + r.cut() }
+        for raw in ["", "\n", "\n<func", "<function=", "<function=wri", "\n<function=write>"] { #expect(cut(raw).isEmpty, "\(raw)") }; #expect(cut("wri", start: "<function=").isEmpty)
+        for raw in [#"{"name": "wri"#, "<function=>\n<para"] { #expect(cut(raw) == [.text("<tool_call>" + raw)]) }
+    }
+    /// The same with the model's tokens: wherever the limit strikes, the parser knows whether that was in the middle of a call. If the model ends its answer there itself, that is a whole call.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func knowsWhetherACallWasCutOff() throws {
+        let t = try #require(words), call = "<tool_call>\n<function=get_weather>\n<parameter=city>\nOslo\n</parameter>\n</function>\n</tool_call>\n"; var p = OutputParser(t, thinking: false, tools: [Self.weather]), begun = 0, ended = 0, announced = 0
+        func calls(_ pieces: [OutputParser.Piece]) -> Int { pieces.filter { if case .call = $0 { true } else { false } }.count }
+        for token in t.encode("Twice.\n\n" + call + call) {
+            for piece in p.add(token) { if case .calling = piece { announced += 1 } }; if token == OutputParser.callStart { begun += 1 }; if token == OutputParser.callEnd { ended += 1 }
+            var limit = p, own = p; #expect(p.isInCall == (begun > ended)); #expect(calls(limit.end(cut: p.isInCall)) == 0 && !limit.isInCall); #expect(calls(own.end()) == announced - ended)
+        }
+        #expect(begun == 2 && ended == 2 && announced == 2 && !p.isInCall)
+    }
     @Test func keepsRoomForTheAnswer() {
         var r = Assistant.Request([Message(.user, "Hi")]); r.mostReasoning = 8192; #expect(r.thinks); #expect([256, 1000, 2048, 4096, 9216, 32_000].map(r.reasoning) == [128, 500, 1024, 3072, 8192, 8192])
         r.mostReasoning = 300; #expect(r.reasoning(within: 4096) == 300); r.mostReasoning = nil; #expect(r.reasoning(within: 50_000) == 48_976); #expect(r.reasoning(within: 1) == 1)

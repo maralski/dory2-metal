@@ -136,6 +136,8 @@ Start the server with `dory serve --context 131072`. `~/.pi/agent/models.json`, 
 
 `thinkingLevelMap` makes `--thinking off` work. Without it pi leaves the word out, and the model reasons as usual. (Tested with pi 0.74.0.)
 
+Up to version 0.80.3, pi runs a tool call even if `maxTokens` [has cut it off](api.md#tool-calls), so it can write a file that ends in the middle. With these settings, use a newer version. `dory launch pi` keeps the old ones from it, too.
+
 ## Qwen Code (0.31.1)
 
 ```bash
@@ -231,7 +233,7 @@ A program in a Docker container reaches the Mac at `http://host.docker.internal:
 
 - **"there is no model ..."**: the program asks for a name of its own. `dory serve --alias gpt-4o-mini` accepts that name, too.
 - **"pages from chrome-extension://... may not use this server"**: the program is a browser extension. Start the server with the command that the message names.
-- **The answer breaks off and ends with `length`**: the program allows too few tokens. Raise its limit.
+- **The answer breaks off and ends with `length`**: the program allows too few tokens. Raise its limit. If that happens in the middle of a tool call, [the call is incomplete](api.md#tool-calls), and an agent should not run it.
 - **There is no reasoning**: the program allows less than 2,048 tokens, [too few for it](api.md#reasoning). Raise its limit, let it ask for reasoning, or start the server with `--think-limit 500`.
 - **The answer is empty and ends with `length`**: that was so before version 0.1.3. `dory --version` tells which one you have.
 - **The answer takes long to start**: the program does not show the reasoning. Try `dory serve --brief`, which keeps it short, `dory2-4b-k2`, or `dory serve --think-limit 1500`.

@@ -36,16 +36,17 @@ extension API {
         }
         func part(_ s: String) -> JSON { ["type": "output_text", "text": .string(s), "annotations": [], "logprobs": []] }
         func message(_ id: String, _ s: String?, _ status: String) -> JSON { ["id": .string(id), "type": "message", "status": .string(status), "role": "assistant", "content": s.map { [part($0)] } ?? []] }
-        func call(_ id: String, _ c: ToolCall, _ status: String = "completed") -> JSON { ["id": .string(id), "type": "function_call", "status": .string(status), "call_id": .string(c.id), "name": .string(c.name), "arguments": .string(status == "completed" ? c.arguments.compact : "")] }
+        func call(_ item: String, _ id: String, _ name: String, _ arguments: String, _ status: String = "completed") -> JSON { ["id": .string(item), "type": "function_call", "status": .string(status), "call_id": .string(id), "name": .string(name), "arguments": .string(arguments)] }
+        /// Later requests can refer to the answer. A call that was cut off is not kept for them: it was never made.
         func finish(_ w: Whole, _ items: [JSON]) async -> JSON {
             let cut = w.finish == .limit, v = response(cut ? "incomplete" : "completed", items, w.answer, limit: cut)
             if store { await kept.keep(id, own + [Message(.assistant, w.text, reasoning: w.reasoning.isEmpty ? nil : w.reasoning, calls: w.calls)], v) }; return v
         }
 
         guard try f.bool("stream") == true else {
-            let w = try await whole(r, out); var items: [JSON] = []
-            if !w.reasoning.isEmpty { items.append(reasoning(API.id("rs_"), w.reasoning)) }; if !w.text.isEmpty || w.calls.isEmpty { items.append(message(API.id("msg_"), w.text, w.finish == .limit ? "incomplete" : "completed")) }
-            items += w.calls.map { call(API.id("fc_"), $0) }; return try await out.send(await finish(w, items))
+            let w = try await whole(r, out); var items: [JSON] = [], calls = w.calls.map { call(API.id("fc_"), $0.id, $0.name, $0.arguments.compact) }; if let c = w.unfinished { calls.append(call(API.id("fc_"), c.id, c.name, c.arguments, "incomplete")) }
+            if !w.reasoning.isEmpty { items.append(reasoning(API.id("rs_"), w.reasoning)) }; if !w.text.isEmpty || calls.isEmpty { items.append(message(API.id("msg_"), w.text, w.finish == .limit && calls.isEmpty ? "incomplete" : "completed")) }
+            return try await out.send(await finish(w, items + calls))
         }
         out.stream(API.events, idle: API.idle); let pieces = try await start(r); try await out.begin(); var number = 0, items: [JSON] = [], w = Whole(), open: (kind: String, id: String, text: String)?, calling = ""
         func event(_ type: String, _ m: JSON.Member...) async throws { let v = JSON.object([.init("type", .string(type)), .init("sequence_number", JSON(number))] + m); number += 1; try await out.write("event: \(type)\ndata: \(v.compact)\n\n") }
@@ -54,6 +55,10 @@ extension API {
             if thinks { done = reasoning(o.id, o.text, status); try await event(summary ? "response.reasoning_summary_text.done" : "response.reasoning_text.done", item, at, zero, .init("text", .string(o.text))); try await event(summary ? "response.reasoning_summary_part.done" : "response.content_part.done", item, at, zero, .init("part", thought(o.text))) }
             else { done = message(o.id, o.text, status); try await event("response.output_text.done", item, at, zero, .init("text", .string(o.text)), .init("logprobs", [])); try await event("response.content_part.done", item, at, zero, .init("part", part(o.text))) }
             try await event("response.output_item.done", at, .init("item", done)); items.append(done)
+        }
+        func close(call id: String, _ name: String, _ arguments: String, _ status: String = "completed") async throws {
+            let at = JSON.Member("output_index", JSON(items.count)), done = call(calling, id, name, arguments, status)
+            try await event("response.function_call_arguments.done", .init("item_id", .string(calling)), at, .init("name", .string(name)), .init("arguments", .string(arguments))); try await event("response.output_item.done", at, .init("item", done)); items.append(done)
         }
         func write(_ kind: String, _ s: String) async throws {
             let thinks = kind == "reasoning", zero = JSON.Member(thinks && summary ? "summary_index" : "content_index", 0)
@@ -67,16 +72,16 @@ extension API {
         }
         try await event("response.created", .init("response", response("in_progress", [], nil))); try await event("response.in_progress", .init("response", response("in_progress", [], nil)))
         for try await p in pieces {
+            w.add(p)
             switch p {
-            case .reasoning(let s): w.reasoning += s; try await write("reasoning", s)
-            case .text(let s): w.text += s; try await write("text", s)
-            case .calling(let id, let name): try await close(); calling = API.id("fc_"); try await event("response.output_item.added", .init("output_index", JSON(items.count)), .init("item", call(calling, ToolCall(id: id, name: name, arguments: [:]), "in_progress")))
+            case .reasoning(let s): try await write("reasoning", s)
+            case .text(let s): try await write("text", s)
+            case .calling(let id, let name): try await close(); calling = API.id("fc_"); try await event("response.output_item.added", .init("output_index", JSON(items.count)), .init("item", call(calling, id, name, "", "in_progress")))
             case .arguments(let s): try await event("response.function_call_arguments.delta", .init("item_id", .string(calling)), .init("output_index", JSON(items.count)), .init("delta", .string(s)))
-            case .call(let c):
-                w.calls.append(c); let at = JSON.Member("output_index", JSON(items.count)), done = call(calling, c); try await event("response.function_call_arguments.done", .init("item_id", .string(calling)), at, .init("name", .string(c.name)), .init("arguments", .string(c.arguments.compact)))
-                try await event("response.output_item.done", at, .init("item", done)); items.append(done)
-            case .done(let e, let a):
-                w.finish = e; w.answer = a; if w.text.isEmpty && w.calls.isEmpty && e != .limit { try await write("text", "") }; try await close(e == .limit ? "incomplete" : "completed")
+            case .call(let c): try await close(call: c.id, c.name, c.arguments.compact)
+            case .done(let e, _):
+                if w.text.isEmpty && w.calls.isEmpty && e != .limit { try await write("text", "") }; try await close(e == .limit ? "incomplete" : "completed")
+                if let c = w.unfinished { try await close(call: c.id, c.name, c.arguments, "incomplete") }       // OpenAI ends the item, too, with its JSON text unfinished
                 let v = await finish(w, items); try await event(e == .limit ? "response.incomplete" : "response.completed", .init("response", v))
             }
         }

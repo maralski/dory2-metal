@@ -94,7 +94,15 @@ public enum Agent: String, CaseIterable, Sendable {
             // Without the map, pi says nothing about reasoning when it is switched off there, and the model would reason as usual.
             let provider: JSON = ["name": "dory2-metal", "baseUrl": .string(openAI), "api": "openai-completions", "apiKey": .string(key), "models": [
                 ["type": "chat", "id": .string(model), "name": "Dory2.0-4B", "reasoning": true, "thinkingLevelMap": ["off": "none"], "input": ["text"], "cost": ["input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0], "contextWindow": context, "maxTokens": answer]]]
-            let addOn = file("dory-pi.ts", "export default function (pi) { pi.registerProvider(\"dory2-metal\", \(provider.compact)); }")
+            // The server says when the limit has cut off a call, but pi runs it all the same up to version 0.80.3, and half a file is written. Newer versions refuse all calls of such an answer by themselves.
+            let addOn = file("dory-pi.ts", """
+                export default function (pi) {
+                  pi.registerProvider("dory2-metal", \(provider.compact));
+                  let cut = false;
+                  pi.on("message_end", ({ message: m }) => { if (m.role === "assistant") cut = m.provider === "dory2-metal" && m.stopReason === "length"; });
+                  pi.on("tool_call", () => cut ? { block: true, reason: "Nothing was done, because the answer reached its limit of tokens in the middle of a call. Make the call again, and write a long file in several shorter parts." } : undefined);
+                }
+                """)
             l.arguments = ["-e", addOn, "--provider", "dory2-metal", "--model", model] + (briefly ? ["--thinking", "low"] : []) + words
         case .claude:
             // The names of Anthropic's models stand for this one, too: a subagent or a command can ask for them. Without DISABLE_1M, Claude Code would then change `"model": "opus"` in the user's settings into "opus[1m]", for good.

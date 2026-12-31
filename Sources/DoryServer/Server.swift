@@ -230,11 +230,24 @@ struct API: Sendable {
     func start(_ r: Assistant.Request) async throws -> Pieces { var r = r; r.goesOn = true; var i = backend.respond(to: r).makeAsyncIterator(); let f = try await i.next(); if f == nil { try Task.checkCancellation() }; return Pieces(f, i) }
 
     /// Everything a model writes for a request, for answers that are sent as a whole. Blank lines are the signs of life here: JSON may start with them.
-    struct Whole { var reasoning = "", text = "", calls: [ToolCall] = [], finish = Assistant.Finish.end, answer = Answer() }
+    struct Whole {
+        var reasoning = "", text = "", calls: [ToolCall] = [], finish = Assistant.Finish.end, answer = Answer(), isDone = false
+        /// The call that is being written, with the JSON text of its arguments so far. One that is still here at the end was cut off by the limit.
+        var unfinished: (id: String, name: String, arguments: String)?
+        mutating func add(_ p: Assistant.Output) {
+            switch p {
+            case .reasoning(let s): reasoning += s
+            case .text(let s): text += s
+            case .calling(let id, let name): unfinished = (id, name, "")
+            case .arguments(let s): unfinished?.arguments += s
+            case .call(let c): calls.append(c); unfinished = nil
+            case .done(let f, let a): finish = f; answer = a; isDone = true
+            }
+        }
+    }
     func whole(_ r: Assistant.Request, _ out: Reply) async throws -> Whole {
-        out.stream("application/json", idle: "\n"); var w = Whole(), done = false
-        for try await p in try await start(r) { switch p { case .reasoning(let s): w.reasoning += s; case .text(let s): w.text += s; case .call(let c): w.calls.append(c); case .done(let f, let a): w.finish = f; w.answer = a; done = true; case .calling, .arguments: break } }
-        guard done else { throw CancellationError() }; return w
+        out.stream("application/json", idle: "\n"); var w = Whole(); for try await p in try await start(r) { w.add(p) }
+        guard w.isDone else { throw CancellationError() }; return w
     }
 }
 extension Answer {

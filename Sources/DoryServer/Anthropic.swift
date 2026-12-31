@@ -67,6 +67,7 @@ extension API {
         guard try f.bool("stream") == true else {
             let w = try await whole(r, out); var content: [JSON] = []; if !w.reasoning.isEmpty { content.append(["type": "thinking", "thinking": .string(w.reasoning), "signature": ""]) }
             if !w.text.isEmpty { content.append(["type": "text", "text": .string(w.text)]) }; content += w.calls.map { use($0.id, $0.name, $0.arguments) }; let e = why(w.finish)
+            if let c = w.unfinished { content.append(use(c.id, c.name, [:])) }           // `input` is an object and would look whole with what there is of it. Anthropic leaves it empty, too.
             return try await out.send(["id": .string(id), "type": "message", "role": "assistant", "model": .string(name), "content": .array(content), "stop_reason": e.reason, "stop_sequence": e.stop, "usage": usage(w.answer)])
         }
         let known = backend.tokens(of: r).count; out.stream(API.events, idle: API.idle); let pieces = try await start(r); try await out.begin(); var at = 0, open: String?
@@ -82,7 +83,9 @@ extension API {
             case .calling(let id, let name): try await begin("tool_use", use(id, name, [:]))
             case .arguments(let s): try await delta(["type": "input_json_delta", "partial_json": .string(s)])
             case .call: try await close()
-            case .done(let f, let a): try await close(); let e = why(f); try await event(["type": "message_delta", "delta": ["stop_reason": e.reason, "stop_sequence": e.stop], "usage": usage(a)]); try await event(["type": "message_stop"])
+            case .done(let f, let a):
+                if open != "tool_use" { try await close() }; let e = why(f)              // the block of a call that was cut off does not end; Anthropic does the same, and Claude Code then goes on by itself
+                try await event(["type": "message_delta", "delta": ["stop_reason": e.reason, "stop_sequence": e.stop], "usage": usage(a)]); try await event(["type": "message_stop"])
             }
         }
         try await out.end()

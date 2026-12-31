@@ -3,6 +3,7 @@
 import DoryKit
 import DoryServer
 import Foundation
+import JavaScriptCore
 import Testing
 @testable import DoryAgents
 
@@ -42,9 +43,20 @@ struct AgentTests {
     }
     @Test func pi() throws {
         let l = Agent.pi.launch("-p", "hi"), text = l.files[0].text; #expect(l.arguments == ["-e", "/tmp/x/dory-pi.ts", "--provider", "dory2-metal", "--model", "dory2-4b", "-p", "hi"] && l.variables.isEmpty)
-        let start = "export default function (pi) { pi.registerProvider(\"dory2-metal\", ", end = "); }"; #expect(text.hasPrefix(start) && text.hasSuffix(end))
-        let x = try JSON(parsing: String(text.dropFirst(start.count).dropLast(end.count))); #expect(x["baseUrl"] == "http://127.0.0.1:8427/v1" && x["api"] == "openai-completions" && x["apiKey"] == "secret")
+        let start = "export default function (pi) {\n  pi.registerProvider(\"dory2-metal\", ", end = try #require(text.range(of: ");\n")); #expect(text.hasPrefix(start) && text.hasSuffix("\n}"))
+        let x = try JSON(parsing: String(text[..<end.lowerBound].dropFirst(start.count))); #expect(x["baseUrl"] == "http://127.0.0.1:8427/v1" && x["api"] == "openai-completions" && x["apiKey"] == "secret")
         let m = try #require(x["models"]?.array?.first); #expect(m["id"] == "dory2-4b" && m["reasoning"] == true && m["thinkingLevelMap"] == ["off": "none"] && m["contextWindow"] == 131_072 && m["maxTokens"] == 32_000)
+    }
+    /// Older versions of pi run a call although the limit has cut it off. The file for pi keeps them from it, and changes nothing about other models that somebody uses in pi.
+    @Test func piRunsNoCallThatWasCutOff() throws {
+        let js = try #require(JSContext()), file = Agent.pi.launch().files[0].text; js.exceptionHandler = { _, e in Issue.record("\(e!)") }
+        js.evaluateScript("let on = {}; (\(file.replacingOccurrences(of: "export default ", with: "")))({ registerProvider() {}, on(what, f) { on[what] = f } })")
+        func ends(_ role: String, _ provider: String?, _ reason: String?) -> Bool {              // whether pi may not run a call after this message
+            js.evaluateScript("on.message_end({ message: \((["role": .string(role), "provider": provider.map { .string($0) } ?? nil, "stopReason": reason.map { .string($0) } ?? nil] as JSON).compact) }); (on.tool_call({}) ?? {}).block === true").toBool()
+        }
+        #expect(!js.evaluateScript("on.tool_call({})?.block === true").toBool()); #expect(!ends("assistant", "dory2-metal", "toolUse")); #expect(ends("assistant", "dory2-metal", "length"))
+        #expect(ends("toolResult", nil, nil))                                                     // the result of the first call, and then comes the second one of the same answer
+        #expect(!ends("assistant", "other", "length")); #expect(js.evaluateScript("on.message_end({ message: { role: 'assistant', provider: 'dory2-metal', stopReason: 'length' } }); on.tool_call({}).reason").toString().contains("limit"))
     }
     /// The file with settings says the same as the variables. It wins over variables in the settings of the user, where a provider may stand.
     @Test func claude() throws {

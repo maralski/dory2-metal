@@ -6,6 +6,10 @@
   a call came as a whole at its end, and pi showed nothing but "Working..." for the 37 seconds in which the model wrote a file of 230 lines. Answers without a stream and Ollama's API have not changed. [More about it](docs/api.md#tool-calls).
 - In the Swift package, `Assistant.Output` has two new cases for this, `calling` and `arguments`. `call` still brings the whole call at its end, so a program that does not show calls early can ignore them, but a `switch` over all cases has to name them. If you
   have written a `Backend` of your own for `DoryServer`, it has to send both before `call`, because the server's streams take the call from them now.
+- If `max_tokens` or the end of the context stops the model in the middle of a tool call, the answer says so: it ends with `length`, `max_tokens` or `incomplete`, and the JSON text of the call stays unfinished, as with OpenAI and Anthropic. Before, the server completed
+  the JSON text and reported a whole call, so an agent could write a file that ends in the middle without knowing it. Codex and Claude Code do not run such a call. pi up to version 0.80.3 does, whatever the server says, but not with `dory launch pi`.
+  [More about it](docs/api.md#tool-calls).
+- In the Swift package, a call that the limit cuts off is announced with `calling`, but its `call` never comes, and the answer ends with `limit`, not with `calls`. A `Backend` of your own should do the same.
 
 ## 0.3.0 (2026-12-31)
 
