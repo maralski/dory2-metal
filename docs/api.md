@@ -61,6 +61,23 @@ Tools that OpenAI runs itself, such as web search, are left out. `parallel_tool_
 `POST /api/chat` and `/api/generate` with streaming, `think`, `tools`, `format` (`json` or a schema) and `options` (`temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stop`, `num_predict`, penalties, `loops`), `GET /api/tags`, `/api/ps`, `/api/version`,
 `POST /api/show`. `num_ctx` is ignored; `dory serve --context` sets the length. Pulling and deleting models through the API is refused.
 
+## Tool calls
+
+In a stream, a tool call comes while the model writes it, so that an agent can show a file as it grows: first which tool it is, as soon as the model has named it, and then the arguments as pieces of JSON text.
+
+| | The call begins | Its arguments | The call is complete |
+|---|---|---|---|
+| Chat Completions | `tool_calls` with an `index`, the `id` and the name | `tool_calls` with the same `index` and a piece of `arguments` | with the next `index` or the `finish_reason` |
+| Responses | `response.output_item.added` | `response.function_call_arguments.delta` | `response.function_call_arguments.done` and `response.output_item.done`, both with all arguments |
+| Messages | `content_block_start` | `content_block_delta` with `input_json_delta` | `content_block_stop` |
+| Ollama | | | one line with the whole call |
+
+Texts come as the model writes them. Numbers, `true`, `false`, `null`, lists and objects come when they are complete, and so does a value that may still become one of them, because the tool's schema allows that or does not say what the value is. A text that
+contains `</parameter>` or `</function>` pauses there: with these marks the model also ends a text and a call, so what follows waits until the next one shows that it belongs to the text.
+
+All pieces of a call together are the JSON text that the same answer has without a stream, with one exception: if the model writes a parameter twice, the last value counts, but the pieces contain both, as the first one has already been sent. Most programs
+that read JSON take the last one, too. A call that has begun stays a call. Only if the model names no tool does what it wrote come as ordinary text.
+
 ## JSON Schema
 
 Enforced while the model writes: `type` (also several), `properties`, `required`, `additionalProperties`, `items`, `minItems`, `maxItems`, `enum`, `const`, `anyOf`, `oneOf` (treated like `anyOf`), `allOf` with one member, and `$ref` within the schema.

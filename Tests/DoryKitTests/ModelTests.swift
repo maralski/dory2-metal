@@ -193,8 +193,9 @@ struct ModelTests {
     }
 
     func all(_ r: Assistant.Request) async throws -> (reasoning: String, text: String, calls: [ToolCall], finish: Assistant.Finish, answer: Answer) {
-        var x = (reasoning: "", text: "", calls: [ToolCall](), finish: Assistant.Finish.end, answer: Answer())
-        for try await p in try await ModelTests.dory.get().respond(to: r) { switch p { case .reasoning(let s): x.reasoning += s; case .text(let s): x.text += s; case .call(let c): x.calls.append(c); case .done(let f, let a): x.finish = f; x.answer = a } }; return x
+        var x = (reasoning: "", text: "", calls: [ToolCall](), finish: Assistant.Finish.end, answer: Answer()), names: [String] = [], json: [String] = []       // calls as they are written
+        for try await p in try await ModelTests.dory.get().respond(to: r) { switch p { case .reasoning(let s): x.reasoning += s; case .text(let s): x.text += s; case .calling(_, let name): #expect(json.count == x.calls.count); json.append(""); names.append(name); case .arguments(let s): json[json.count - 1] += s; case .call(let c): x.calls.append(c); case .done(let f, let a): x.finish = f; x.answer = a } }
+        #expect(names == x.calls.map(\.name) && json == x.calls.map(\.arguments.compact)); return x
     }
     func ask(_ q: String, think: Bool = false) -> Assistant.Request { var r = Assistant.Request([Message(.user, q)]); r.think = think; r.sampling = greedy; r.limit = 1500; return r }
     static let weather = Tool(name: "get_weather", description: "Current weather in a city", parameters: ["type": "object", "properties": ["city": ["type": "string"], "days": ["type": "integer"]], "required": ["city"]])

@@ -3,7 +3,7 @@
 import DoryKit
 import Foundation
 
-/// What answers the requests: the model, or a stand-in for tests.
+/// What answers the requests: the model, or a stand-in for tests. It has to send a call in pieces, too, and not only as a whole; see `Assistant.Output`.
 public protocol Backend: Sendable {
     func respond(to request: Assistant.Request) -> AsyncThrowingStream<Assistant.Output, Error>
     func tokens(of request: Assistant.Request) -> [Int]
@@ -233,7 +233,7 @@ struct API: Sendable {
     struct Whole { var reasoning = "", text = "", calls: [ToolCall] = [], finish = Assistant.Finish.end, answer = Answer() }
     func whole(_ r: Assistant.Request, _ out: Reply) async throws -> Whole {
         out.stream("application/json", idle: "\n"); var w = Whole(), done = false
-        for try await p in try await start(r) { switch p { case .reasoning(let s): w.reasoning += s; case .text(let s): w.text += s; case .call(let c): w.calls.append(c); case .done(let f, let a): w.finish = f; w.answer = a; done = true } }
+        for try await p in try await start(r) { switch p { case .reasoning(let s): w.reasoning += s; case .text(let s): w.text += s; case .call(let c): w.calls.append(c); case .done(let f, let a): w.finish = f; w.answer = a; done = true; case .calling, .arguments: break } }
         guard done else { throw CancellationError() }; return w
     }
 }

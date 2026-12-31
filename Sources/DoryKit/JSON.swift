@@ -34,8 +34,9 @@ public enum JSON: Sendable, Equatable {
         case .object(let m): out += "{"; for (i, x) in m.enumerated() { if i > 0 { out += comma }; JSON.quote(x.key, &out); out += colon; x.value.write(&out, comma, colon, python: python) }; out += "}"
         }
     }
-    private static func quote(_ s: String, _ out: inout String) {
-        out += "\""
+    private static func quote(_ s: String, _ out: inout String) { out += "\""; escape(s, &out); out += "\"" }
+    /// What stands between the quotation marks. A long text can be written in several parts.
+    static func escape(_ s: some StringProtocol, _ out: inout String) {
         for u in s.unicodeScalars {
             switch u {
             case "\"": out += "\\\""
@@ -49,7 +50,6 @@ public enum JSON: Sendable, Equatable {
             default: out.unicodeScalars.append(u)
             }
         }
-        out += "\""
     }
     /// Python's spelling of a number: whole numbers as they are, others in the shortest form that reads back the same.
     static func python(_ n: String) -> String {

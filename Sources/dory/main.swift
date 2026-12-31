@@ -119,7 +119,7 @@ func show(_ dory: Assistant, _ r: Assistant.Request) async throws -> Message {
         case .text(let s):
             if m.text.isEmpty, !thought.isEmpty, !hide { say(both || !color ? "\n" : "") }
             m.text += s; if printer != nil { printer!.add(s) } else { FileHandle.standardOutput.write(Data(s.utf8)) }
-        case .call: break
+        case .calling, .arguments, .call: break
         case .done(let f, let a):
             if printer != nil { printer!.end() } else if !m.text.hasSuffix("\n") { FileHandle.standardOutput.write(Data("\n".utf8)) }
             if f == .limit { say("[stopped after \(a.tokens.count) tokens]") }

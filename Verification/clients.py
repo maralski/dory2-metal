@@ -21,6 +21,7 @@ QUESTION = "What is the weather in Oslo? Use the tool."
 COLD = {"extra_body": {"temperature": 0}}                    # their library has no temperature any more, the server does
 checks = []
 def check(f): checks.append(f); return f
+def grows(pieces, whole): assert len(pieces) > 2 and "".join(pieces) == whole, pieces       # a call comes while it is being written
 class City(BaseModel):
     name: str
     country: str
@@ -40,7 +41,8 @@ def openai_chat_tools():
     tools = [{"type": "function", "function": {"name": "get_weather", "description": "Weather in a city", "parameters": SCHEMA}}]; talk = [{"role": "user", "content": QUESTION}]
     m = oai.chat.completions.create(model=M, messages=talk, tools=tools, temperature=0).choices[0]; assert m.finish_reason == "tool_calls" and "Oslo" in json.loads(m.message.tool_calls[0].function.arguments)["city"]
     talk += [m.message, {"role": "tool", "tool_call_id": m.message.tool_calls[0].id, "content": "-7 degrees, snow"}]; assert "7" in oai.chat.completions.create(model=M, messages=talk, tools=tools, temperature=0).choices[0].message.content
-    with oai.chat.completions.stream(model=M, messages=talk[:1], tools=tools, tool_choice="required", temperature=0) as s: assert "Oslo" in s.get_final_completion().choices[0].message.tool_calls[0].function.arguments
+    with oai.chat.completions.stream(model=M, messages=talk[:1], tools=tools, tool_choice="required", temperature=0) as s:
+        pieces = [e.arguments_delta for e in s if e.type == "tool_calls.function.arguments.delta"]; a = s.get_final_completion().choices[0].message.tool_calls[0].function.arguments; assert "Oslo" in a; grows(pieces, a)
 @check
 def openai_chat_parse():
     c = oai.chat.completions.parse(model=M, messages=[{"role": "user", "content": "Describe the city of Lyon."}], response_format=City, temperature=0).choices[0].message.parsed; assert c.name == "Lyon" and c.country == "France"
@@ -58,9 +60,8 @@ def openai_responses_stream():
 def openai_responses_tools():
     tools = [{"type": "function", "name": "get_weather", "description": "Weather in a city", "parameters": SCHEMA, "strict": False}]
     with oai.responses.stream(model=M, input=QUESTION, tools=tools, temperature=0) as s:
-        for _ in s: pass
-        r = s.get_final_response()
-    call = next(o for o in r.output if o.type == "function_call"); talk = [{"role": "user", "content": QUESTION}] + [o.model_dump(exclude_none=True) for o in r.output] + [{"type": "function_call_output", "call_id": call.call_id, "output": "-7 degrees, snow"}]
+        pieces = [e.delta for e in s if e.type == "response.function_call_arguments.delta"]; r = s.get_final_response()
+    call = next(o for o in r.output if o.type == "function_call"); grows(pieces, call.arguments); talk = [{"role": "user", "content": QUESTION}] + [o.model_dump(exclude_none=True) for o in r.output] + [{"type": "function_call_output", "call_id": call.call_id, "output": "-7 degrees, snow"}]
     assert "7" in oai.responses.create(model=M, input=talk, tools=tools, temperature=0).output_text
 @check
 def openai_responses_parse(): assert oai.responses.parse(model=M, input="Describe the city of Lyon.", text_format=City, temperature=0).output_parsed.country == "France"
@@ -83,8 +84,8 @@ def anthropic_stream():
 @check
 def anthropic_tools():
     tools = [{"name": "get_weather", "description": "Weather in a city", "input_schema": SCHEMA}]; talk = [{"role": "user", "content": QUESTION}]
-    with ant.messages.stream(model=M, max_tokens=2000, messages=talk, tools=tools, **COLD) as s: r = s.get_final_message()
-    use = next(b for b in r.content if b.type == "tool_use"); assert r.stop_reason == "tool_use" and "Oslo" in use.input["city"]
+    with ant.messages.stream(model=M, max_tokens=2000, messages=talk, tools=tools, **COLD) as s: pieces = [e.partial_json for e in s if e.type == "input_json"]; r = s.get_final_message()
+    use = next(b for b in r.content if b.type == "tool_use"); grows(pieces, json.dumps(use.input, separators=(",", ":"))); assert r.stop_reason == "tool_use" and "Oslo" in use.input["city"]
     talk += [{"role": "assistant", "content": r.content}, {"role": "user", "content": [{"type": "tool_result", "tool_use_id": use.id, "content": "-7 degrees, snow"}]}]; assert "7" in ant.messages.create(model=M, max_tokens=2000, messages=talk, tools=tools, **COLD).content[-1].text
 @check
 def anthropic_count(): assert ant.messages.count_tokens(model=M, messages=[{"role": "user", "content": "Hello"}]).input_tokens > 5

@@ -115,14 +115,15 @@ extension Tokenizer {
 
 /// Sorts what the model writes into reasoning, answer and function calls, as it comes.
 struct OutputParser {
-    enum Piece: Equatable { case reasoning(String), text(String), call(ToolCall) }
+    /// A call comes in several pieces: that there is one, the JSON text of its arguments bit by bit, and at the end all of it.
+    enum Piece: Equatable { case reasoning(String), text(String), calling(id: String, name: String), arguments(String), call(ToolCall) }
     static let thinkStart = 12, thinkEnd = 13, callStart = 14, callEnd = 15
     private enum Place { case reasoning, text, call }
-    private var place: Place, stream: Tokenizer.Stream, raw = "", space = "", said = false
+    private var place: Place, stream: Tokenizer.Stream, reader: CallReader, space = "", said = false
     private let tools: [Tool]
 
     /// `tools`: without any, the marks of a call are ordinary text.
-    init(_ t: Tokenizer, thinking: Bool, tools: [Tool], call: Prompt.Call = .free) { stream = t.stream(); place = call != .free ? .call : thinking ? .reasoning : .text; self.tools = tools; raw = call.start }
+    init(_ t: Tokenizer, thinking: Bool, tools: [Tool], call: Prompt.Call = .free) { stream = t.stream(); place = call != .free ? .call : thinking ? .reasoning : .text; self.tools = tools; reader = CallReader(tools, start: call.start) }
 
     mutating func add(_ token: Int) -> [Piece] {
         switch (place, token) {
@@ -130,26 +131,22 @@ struct OutputParser {
         case (.text, OutputParser.thinkStart) where !said: place = .reasoning; return []
         case (.text, OutputParser.thinkEnd) where !said: return []
         case (.reasoning, OutputParser.callStart) where !tools.isEmpty, (.text, OutputParser.callStart) where !tools.isEmpty:
-            let p = pieces(stream.rest()); place = .call; raw = ""; space = ""; return p                       // white space before a call is dropped
-        case (.call, OutputParser.callEnd): raw += stream.rest(); return finishCall()
+            let p = pieces(stream.rest()); place = .call; reader = CallReader(tools); space = ""; return p         // white space before a call is dropped
+        case (.call, OutputParser.callEnd): return finishCall()
         default: return pieces(stream.add(token))
         }
     }
     /// What is left when the model has stopped.
     mutating func end() -> [Piece] {
-        let p = pieces(stream.rest()); if place == .call { return p + finishCall() }
-        defer { space = "" }; return p
+        if place == .call { return finishCall() }
+        defer { space = "" }; return pieces(stream.rest())
     }
-    private mutating func finishCall() -> [Piece] {
-        place = .text; space = ""; defer { raw = "" }
-        if let c = OutputParser.call(raw, tools) { return [.call(c)] }
-        return raw.isEmpty ? [] : [.text("<tool_call>" + raw)]
-    }
+    private mutating func finishCall() -> [Piece] { place = .text; space = ""; return reader.add(stream.rest(), last: true) }
     private mutating func pieces(_ s: String) -> [Piece] {
         if s.isEmpty { return [] }
         switch place {
         case .reasoning: return [.reasoning(s)]
-        case .call: raw += s; return []
+        case .call: return reader.add(s)
         case .text:                                                  // white space at the start and the end of an answer is held back
             let t = space + s; var end = t.endIndex; while end > t.startIndex, t[t.index(before: end)].isWhitespace { end = t.index(before: end) }
             if end == t.startIndex { space = said ? t : ""; return [] }
@@ -157,35 +154,110 @@ struct OutputParser {
         }
     }
 
-    /// Reads `<function=NAME> <parameter=KEY> VALUE </parameter> ... </function>`. The values are plain text; the tool's schema says what they are.
-    static func call(_ raw: String, _ tools: [Tool]) -> ToolCall? {
-        guard let f = raw.range(of: "<function="), let close = raw[f.upperBound...].firstIndex(of: ">") else { return nil }
-        let name = raw[f.upperBound..<close].trimmingCharacters(in: .whitespacesAndNewlines); if name.isEmpty { return nil }
-        let tool = tools.first { $0.name == name }; var rest = raw[raw.index(after: close)...], members: [JSON.Member] = []
-        if let end = rest.range(of: "</function>", options: .backwards) { rest = rest[..<end.lowerBound] }
-        while let p = rest.range(of: "<parameter="), let end = rest[p.upperBound...].firstIndex(of: ">") {
-            let key = rest[p.upperBound..<end].trimmingCharacters(in: .whitespacesAndNewlines), after = rest[rest.index(after: end)...]
-            // a value can itself contain "</parameter>"; it ends at the last one before the next parameter
-            let next = after.range(of: "\n<parameter=")?.lowerBound ?? after.endIndex, span = after[..<next], stop = span.range(of: "</parameter>", options: .backwards)?.lowerBound ?? span.endIndex
-            var v = span[..<stop]; if v.hasPrefix("\n") { v = v.dropFirst() }; if v.hasSuffix("\n") { v = v.dropLast() }
-            members.removeAll { $0.key == key }; members.append(.init(key, value(String(v), tool?.parameters?["properties"]?[key]))); rest = after[next...]
-        }
-        return ToolCall(name: name, arguments: .object(members))
-    }
     /// Turns text into the kind of value the schema asks for. Text that does not fit stays text.
     static func value(_ s: String, _ schema: JSON?) -> JSON {
-        func kinds(_ x: JSON?) -> Set<String> {
-            guard let x else { return [] }; var k: Set<String> = []
-            if let t = x["type"] { if let one = t.string { k.insert(one) }; for one in t.array ?? [] { if let s = one.string { k.insert(s) } } }
-            for n in ["anyOf", "oneOf", "allOf"] { for y in x[n]?.array ?? [] { k.formUnion(kinds(y)) } }
-            if k.isEmpty { for e in x["enum"]?.array ?? [] { switch e { case .string: k.insert("string"); case .number: k.insert("number"); case .bool: k.insert("boolean"); default: break } } }
-            return k
-        }
         let k = kinds(schema), t = s.trimmingCharacters(in: .whitespacesAndNewlines), low = t.lowercased()
         if k.contains("null"), ["null", "none"].contains(low) { return .null }
         if k.contains("boolean"), ["true", "false"].contains(low) { return .bool(low == "true") }
         if k.contains("integer") || k.contains("number"), let v = try? JSON(parsing: t), case .number = v { return v }
         if k.contains("object") || k.contains("array") || (k.isEmpty && schema != nil && (t.hasPrefix("{") || t.hasPrefix("["))), let v = try? JSON(parsing: t) { switch v { case .object, .array: return v; default: break } }
         return .string(s)
+    }
+    /// Whether a value that begins like this stays text, whatever follows. Otherwise it has to be complete before `value` can tell what it is.
+    static func staysText(_ s: String, _ schema: JSON?) -> Bool {
+        let k = kinds(schema), t = s.trimmingCharacters(in: .whitespacesAndNewlines), low = t.prefix(6).lowercased()
+        func begins(_ words: [String]) -> Bool { words.contains { $0.hasPrefix(low) } }
+        if k.contains("null"), begins(["null", "none"]) { return false }
+        if k.contains("boolean"), begins(["true", "false"]) { return false }
+        if k.contains("integer") || k.contains("number"), t.allSatisfy({ "+-.0123456789eE".contains($0) }) { return false }
+        if k.contains("object") || k.contains("array") || (k.isEmpty && schema != nil), t.isEmpty || t.hasPrefix("{") || t.hasPrefix("[") { return false }
+        return true
+    }
+    /// The kinds of values that a schema allows, as far as it says
+    private static func kinds(_ x: JSON?) -> Set<String> {
+        guard let x else { return [] }; var k: Set<String> = []
+        if let t = x["type"] { if let one = t.string { k.insert(one) }; for one in t.array ?? [] { if let s = one.string { k.insert(s) } } }
+        for n in ["anyOf", "oneOf", "allOf"] { for y in x[n]?.array ?? [] { k.formUnion(kinds(y)) } }
+        if k.isEmpty { for e in x["enum"]?.array ?? [] { switch e { case .string: k.insert("string"); case .number: k.insert("number"); case .bool: k.insert("boolean"); default: break } } }
+        return k
+    }
+}
+
+/// Reads a call while the model writes it: `<function=NAME> <parameter=KEY> VALUE </parameter> ... </function>`. The values are plain text; the tool's schema says what they are.
+///
+/// As soon as the name is there, the call is announced, and then the JSON text of its arguments is given out as far as it is certain, whatever follows. All pieces together are the JSON text of
+/// the whole call. Only a parameter that comes twice is in them twice: the last value counts, but the first one is out by then. Most programs that read JSON take the last one, too.
+///
+/// Text without a name is no call and becomes ordinary text. That cannot happen to a call that was announced: whatever comes after the name can be read. What is no parameter is
+/// left out, and if the model stops in the middle of a value, the value ends there.
+struct CallReader {
+    private let tools: [Tool], id = ToolCall.newID()
+    private var name: String?, members: [JSON.Member] = [], json = ""
+    /// The last character, all characters as long as there is no name, and what has come of a mark like `<parameter=KEY>`.
+    private var raw: String, all = "", mark = ""
+    private var call = Ending("</function>"), end = Ending("</parameter>", or: "<parameter=")
+    /// The parameter that is being read: its value, the line breaks that wait, whether nothing of the value was there yet, and whether it is being given out already, as a string.
+    private var key: String?, schema: JSON?, value = "", breaks = 0, isNew = true, isOut = false
+
+    /// `start`: what the model did not write itself because it had to call something.
+    init(_ tools: [Tool], start: String = "") { self.tools = tools; raw = start }
+
+    /// What is certain now that `s` has come, too. `last`: nothing follows.
+    mutating func add(_ s: String, last: Bool = false) -> [OutputParser.Piece] {
+        raw += s; var out: [OutputParser.Piece] = []
+        let ready = last ? raw[...] : raw.dropLast(); raw = String(raw[ready.endIndex...])         // the last character waits, as the next one can change it: a letter and an accent are one character
+        for c in ready {
+            if let name, !name.isEmpty { for x in call.add(c) { inside(x) }; continue }
+            all.append(c); if name == nil, let n = word(after: "<function=", c) { name = n; if !n.isEmpty { out.append(.calling(id: id, name: n)) } }
+        }
+        guard let name, !name.isEmpty else { return last && !all.isEmpty ? [.text("<tool_call>" + all)] : [] }
+        if last { for c in call.rest { inside(c) }; if key != nil { for c in end.rest { text(c) }; finish() }; json += members.isEmpty ? "{}" : "}" }
+        else if key != nil, !isOut, OutputParser.staysText(value, schema) { isOut = true; json += "\""; JSON.escape(value, &json) }
+        if !json.isEmpty { out.append(.arguments(json)); json = "" }
+        if last { out.append(.call(ToolCall(id: id, name: name, arguments: .object(members)))) }; return out
+    }
+    /// The word in `<function=NAME>` or `<parameter=KEY>`, once its ">" has come.
+    private mutating func word(after start: String, _ c: Character) -> String? {
+        if c == ">", mark.hasPrefix(start) { defer { mark = "" }; return mark.dropFirst(start.count).trimmingCharacters(in: .whitespacesAndNewlines) }
+        mark.append(c); if !mark.hasPrefix(start), !start.hasPrefix(mark) { mark = c == "<" ? "<" : "" }; return nil
+    }
+    /// A character that belongs to the call.
+    private mutating func inside(_ c: Character) {
+        if key == nil {
+            guard let k = word(after: "<parameter=", c) else { return }
+            key = k; schema = tools.first { $0.name == name }?.parameters?["properties"]?[k]; value = ""; breaks = 0; isNew = true; isOut = false; json += (members.isEmpty ? "{" : ",") + JSON.string(k).compact + ":"
+        } else if c == "=", end.held.hasSuffix("\n<parameter") || (end.held == "<parameter" && breaks > 0) {             // a new line with the next parameter ends this one
+            if end.held == "<parameter" { breaks -= 1 }; finish(); mark = "<parameter="
+        } else { for x in end.add(c) { text(x) } }
+    }
+    /// A character that belongs to the value. Line breaks wait, as the last one does not.
+    private mutating func text(_ c: Character) { if c == "\n" { breaks += 1 } else { write(String(c)) } }
+    /// Adds the line breaks that waited to the value, and `s`. The line break after `<parameter=KEY>` is left out, and `n` more.
+    private mutating func write(_ s: String, without n: Int = 0) {
+        let t = String(repeating: "\n", count: max(0, breaks - n - (isNew ? 1 : 0))) + s; value += t; if isOut { JSON.escape(t, &json) }; breaks = 0; isNew = false
+    }
+    private mutating func finish() {
+        write("", without: 1); let x = OutputParser.value(value, schema); json += isOut ? "\"" : x.compact
+        members.removeAll { $0.key == key }; members.append(.init(key!, x)); key = nil; end.held = ""
+    }
+
+    /// Finds the end of a text that can itself contain the mark that ends it: the last one counts. So what follows one waits for the next.
+    private struct Ending {
+        let mark: String, other: String; var held = ""
+        /// `other`: a mark that has to be seen before its first characters are given out.
+        init(_ mark: String, or other: String = "") { self.mark = mark; self.other = other }
+        /// What stands before the end for sure, now that `c` has come, too.
+        mutating func add(_ c: Character) -> String {
+            if held.isEmpty, c != "<" { return String(c) }
+            held.append(c)
+            if held.hasPrefix(mark) {
+                guard c == ">", held.utf8.count > mark.utf8.count, held.hasSuffix(mark) else { return "" }
+                defer { held = mark }; return String(held.dropLast(mark.count))
+            }
+            if mark.hasPrefix(held) || other.hasPrefix(held) { return "" }
+            defer { held = c == "<" ? "<" : "" }; return c == "<" ? String(held.dropLast()) : held                         // no mark has a second "<"
+        }
+        /// What belongs to the text if nothing follows.
+        var rest: String { held.hasPrefix(mark) ? "" : held }
     }
 }

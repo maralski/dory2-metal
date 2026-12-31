@@ -28,7 +28,7 @@ extension API {
 
         guard try f.bool("stream") == true else {
             let w = try await whole(r, out); var m: [JSON.Member] = [.init("role", "assistant"), .init("content", w.text.isEmpty && !w.calls.isEmpty ? nil : .string(w.text))]
-            if !w.reasoning.isEmpty { m.append(.init("reasoning_content", .string(w.reasoning))) }; if !w.calls.isEmpty { m.append(.init("tool_calls", .array(w.calls.map { API.call($0) }))) }
+            if !w.reasoning.isEmpty { m.append(.init("reasoning_content", .string(w.reasoning))) }; if !w.calls.isEmpty { m.append(.init("tool_calls", .array(w.calls.map { API.call($0.id, $0.name, $0.arguments.compact) }))) }
             return try await out.send(["id": .string(id), "object": "chat.completion", "created": JSON(now), "model": .string(name), "choices": [["index": 0, "message": .object(m), "logprobs": nil, "finish_reason": .string(API.reason(w.finish))]], "usage": API.usage(w.answer, r)])
         }
         let withUsage = x.given("stream_options")?["include_usage"]?.bool ?? false
@@ -40,7 +40,9 @@ extension API {
             switch p {
             case .reasoning(let s): try await out.write(chunk(["reasoning_content": .string(s)]))
             case .text(let s): try await out.write(chunk(["content": .string(s)]))
-            case .call(let c): try await out.write(chunk(["tool_calls": [API.call(c, index: calls)]])); calls += 1
+            case .calling(let id, let name): try await out.write(chunk(["tool_calls": [API.call(id, name, "", index: calls)]]))
+            case .arguments(let s): try await out.write(chunk(["tool_calls": [["index": JSON(calls), "function": ["arguments": .string(s)]]]]))
+            case .call: calls += 1                                       // all of it has been sent
             case .done(let finish, let a):
                 try await out.write(chunk([:], .string(API.reason(finish))))
                 if withUsage { let v: JSON = ["id": .string(id), "object": "chat.completion.chunk", "created": JSON(now), "model": .string(name), "choices": [], "usage": API.usage(a, r)]; try await out.write("data: \(v.compact)\n\n") }
@@ -80,7 +82,7 @@ extension API {
         default: throw APIError(.badRequest, "'tool_choice' must be auto, none, required or a function")
         }
     }
-    static func call(_ c: ToolCall, index: Int? = nil) -> JSON { .object(leavingOutNil: ["index": index.map { JSON($0) }, "id": .string(c.id), "type": "function", "function": ["name": .string(c.name), "arguments": .string(c.arguments.compact)]]) }
+    static func call(_ id: String, _ name: String, _ arguments: String, index: Int? = nil) -> JSON { .object(leavingOutNil: ["index": index.map { JSON($0) }, "id": .string(id), "type": "function", "function": ["name": .string(name), "arguments": .string(arguments)]]) }
     static func reason(_ f: Assistant.Finish) -> String { switch f { case .end, .stop: "stop"; case .limit: "length"; case .calls: "tool_calls" } }
     static func usage(_ a: Answer, _ r: Assistant.Request) -> JSON {
         ["prompt_tokens": JSON(a.promptTokens), "completion_tokens": JSON(a.tokens.count), "total_tokens": JSON(a.promptTokens + a.tokens.count), "prompt_tokens_details": ["cached_tokens": JSON(a.reused)], "completion_tokens_details": ["reasoning_tokens": JSON(a.reasoningTokens(r))]]

@@ -1,6 +1,6 @@
 // Copyright 2026 Peter Marelas
 // SPDX-License-Identifier: Apache-2.0
-import DoryKit
+@testable import DoryKit
 import Foundation
 import Network
 import Testing
@@ -21,9 +21,20 @@ final class Echo: Backend, @unchecked Sendable {
             var a = Answer(); a.promptTokens = 7; a.reused = 3; a.tokens = [20, 21, 13, 22, 23]; a.seconds = 0.1; a.promptSeconds = 0.05
             if q == "too long" { return out.finish(throwing: DoryError.tooLong(tokens: 2000, limit: 1000)) }
             if q.hasPrefix("slow") { let t = Task { try? await Task.sleep(nanoseconds: 700_000_000); if q == "slow and too long" { return out.finish(throwing: DoryError.tooLong(tokens: 2000, limit: 1000)) }; out.yield(.text("At last")); try? await Task.sleep(nanoseconds: 700_000_000); out.yield(.done(.end, a)); out.finish() }; out.onTermination = { _ in t.cancel() }; return }
-            if q == "forever" { let t = Task { while !Task.isCancelled { out.yield(.text("on and ")); try? await Task.sleep(nanoseconds: 5_000_000) }; self.lock.withLock { self._stopped = true }; out.finish() }; out.onTermination = { _ in t.cancel() }; return }
+            if q.hasSuffix("forever") { let calls = q == "call forever", t = Task { if calls { out.yield(.calling(id: "call_1", name: "add")); out.yield(.arguments(#"{"a":""#)) }; while !Task.isCancelled { out.yield(calls ? .arguments("on and ") : .text("on and ")); try? await Task.sleep(nanoseconds: 5_000_000) }; self.lock.withLock { self._stopped = true }; out.finish() }; out.onTermination = { _ in t.cancel() }; return }
             if r.think, case .conversation = r.input { out.yield(.reasoning("Let me ")); out.yield(.reasoning("think.")) }
-            if q == "call" { out.yield(.call(ToolCall(id: "call_1", name: "add", arguments: ["a": 1, "b": "zwei"]))); out.yield(.call(ToolCall(id: "call_2", name: "now", arguments: [:]))); out.yield(.done(.calls, a)); return out.finish() }
+            if q == "call" {
+                out.yield(.calling(id: "call_1", name: "add")); out.yield(.arguments(#"{"a":"#)); out.yield(.arguments(#"1,"b":"zw"#)); out.yield(.arguments(#"ei"}"#)); out.yield(.call(ToolCall(id: "call_1", name: "add", arguments: ["a": 1, "b": "zwei"])))
+                out.yield(.calling(id: "call_2", name: "now")); out.yield(.arguments("{}")); out.yield(.call(ToolCall(id: "call_2", name: "now", arguments: [:]))); out.yield(.done(.calls, a)); return out.finish()
+            }
+            if q.contains("<tool_call>") {                                                 // calls as the model writes them, three characters at a time
+                for (i, raw) in q.components(separatedBy: "<tool_call>").enumerated() {
+                    if i == 0 { if !raw.isEmpty { out.yield(.text(raw)) }; continue }; var reader = CallReader(r.tools), rest = Array(raw.unicodeScalars)[...], pieces: [OutputParser.Piece] = []
+                    while !rest.isEmpty { var s = ""; s.unicodeScalars.append(contentsOf: rest.prefix(3)); rest = rest.dropFirst(3); pieces += reader.add(s) }; pieces += reader.add("", last: true)
+                    for p in pieces { switch p { case .reasoning(let s): out.yield(.reasoning(s)); case .text(let s): out.yield(.text(s)); case .calling(let id, let name): out.yield(.calling(id: id, name: name)); case .arguments(let s): out.yield(.arguments(s)); case .call(let c): out.yield(.call(c)) } }
+                }
+                out.yield(.done(.calls, a)); return out.finish()
+            }
             out.yield(.text("You said: ")); out.yield(.text(q + " 🙂")); out.yield(.done(q == "limit" ? .limit : q == "stop" ? .stop("END") : .end, a)); out.finish()
         }
     }
@@ -99,7 +110,8 @@ final class Echo: Backend, @unchecked Sendable {
         let whole = try await post("/v1/chat/completions", ["messages": user("call"), "tools": [ServerTests.tool]]).json["choices"]?.array?[0], calls = whole?["message"]?["tool_calls"]?.array
         #expect(whole?["finish_reason"] == "tool_calls"); #expect(whole?["message"]?["content"] == .null); #expect(calls?.count == 2); #expect(calls?[0]["function"]?["arguments"] == #"{"a":1,"b":"zwei"}"#); #expect(calls?[1]["function"]?["arguments"] == "{}"); #expect(echo.last.tools.first?.name == "add")
         let parts = try await post("/v1/chat/completions", ["messages": user("call"), "tools": [ServerTests.tool], "stream": true]).events.flatMap { $0.1["choices"]?.array?.first?["delta"]?["tool_calls"]?.array ?? [] }
-        #expect(parts.map { $0["index"]?.int } == [0, 1]); #expect(parts[0]["id"] == "call_1"); #expect(parts[1]["function"]?["name"] == "now")
+        #expect(parts.map { $0["index"]?.int } == [0, 0, 0, 0, 1, 1]); #expect(parts[0] == ["index": 0, "id": "call_1", "type": "function", "function": ["name": "add", "arguments": ""]]); #expect(parts[1] == ["index": 0, "function": ["arguments": #"{"a":"#]])
+        #expect(parts[4]["id"] == "call_2"); #expect(parts[4]["function"]?["name"] == "now"); #expect(parts[5]["function"]?["arguments"] == "{}")
     }
     @Test func chatReadsAConversation() async throws {
         let talk: JSON = [["role": "developer", "content": "Be kind."], ["role": "user", "content": [["type": "text", "text": "a"], ["type": "text", "text": "b"]]],
@@ -208,6 +220,8 @@ final class Echo: Backend, @unchecked Sendable {
         #expect(e.map { $0.0! } == ["created", "in_progress", "output_item.added", "content_part.added", "reasoning_text.delta", "reasoning_text.delta", "reasoning_text.done", "content_part.done", "output_item.done", "output_item.added", "content_part.added", "output_text.delta", "output_text.delta", "output_text.done", "content_part.done", "output_item.done", "completed"].map { "response." + $0 })
         #expect(e.last?.1["response"]?["output"]?.array?[1]["content"]?.array?[0]["text"] == "You said: hi 🙂"); let c = try await post("/v1/responses", ["input": "call", "stream": true, "tools": [["type": "function", "name": "add"]]]).events
         #expect(c.filter { $0.0 == "response.function_call_arguments.done" }.map { $0.1["arguments"] } == [#"{"a":1,"b":"zwei"}"#, "{}"]); #expect(c.filter { $0.0 == "response.output_item.done" }.map { $0.1["output_index"]?.int } == [0, 1, 2])
+        let own = c.drop { $0.1["item"]?["type"] != "function_call" }.prefix(6), id = own.first?.1["item"]?["id"]; #expect(own.map { $0.0! } == ["output_item.added", "function_call_arguments.delta", "function_call_arguments.delta", "function_call_arguments.delta", "function_call_arguments.done", "output_item.done"].map { "response." + $0 })
+        #expect(own.first?.1["item"] == ["id": id!, "type": "function_call", "status": "in_progress", "call_id": "call_1", "name": "add", "arguments": ""]); #expect(own.allSatisfy { ($0.1["item_id"] ?? $0.1["item"]?["id"]) == id && $0.1["output_index"] == 1 }); #expect(own.last?.1["item"]?["arguments"] == #"{"a":1,"b":"zwei"}"#)
     }
 
     @Test func responsesSummarise() async throws {
@@ -235,8 +249,65 @@ final class Echo: Backend, @unchecked Sendable {
     }
     @Test func messagesStream() async throws {
         let e = try await post("/v1/messages", ["max_tokens": 50, "messages": user("call"), "stream": true, "thinking": ["type": "adaptive"], "tools": [["name": "add", "input_schema": [:]]]]).events; #expect(e.allSatisfy { $0.0 == $0.1["type"]?.string })
-        #expect(e.map { $0.0! } == ["message_start", "content_block_start", "content_block_delta", "content_block_delta", "content_block_delta", "content_block_stop", "content_block_start", "content_block_delta", "content_block_stop", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"])
-        #expect(e.filter { $0.0 == "content_block_start" }.map { $0.1["index"]?.int } == [0, 1, 2]); #expect(e[7].1["delta"]?["partial_json"] == #"{"a":1,"b":"zwei"}"#); #expect(e[12].1["delta"]?["stop_reason"] == "tool_use"); #expect(e[12].1["usage"]?["output_tokens"] == 5)
+        #expect(e.map { $0.0! } == ["message_start", "content_block_start", "content_block_delta", "content_block_delta", "content_block_delta", "content_block_stop", "content_block_start", "content_block_delta", "content_block_delta", "content_block_delta", "content_block_stop", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"])
+        #expect(e.filter { $0.0 == "content_block_start" }.map { $0.1["index"]?.int } == [0, 1, 2]); #expect(e[6].1["content_block"] == ["type": "tool_use", "id": "toolu_1", "name": "add", "input": [:]]); #expect(e[7...9].compactMap { $0.1["delta"]?["partial_json"]?.string } == [#"{"a":"#, #"1,"b":"zw"#, #"ei"}"#])
+        #expect(e[14].1["delta"]?["stop_reason"] == "tool_use"); #expect(e[14].1["usage"]?["output_tokens"] == 5)
+    }
+
+    // MARK: calls while they are being written
+
+    /// A question for one of the APIs, with a tool in the form in which it takes one
+    func ask(_ path: String, _ q: String, stream: Bool) -> JSON {
+        let form: JSON = ["type": "object", "properties": ["path": ["type": "string"], "content": ["type": "string"], "lines": ["type": "integer"]]], tool: JSON = path == "/v1/messages" ? ["name": "write", "input_schema": form] : path == "/v1/responses" ? ["type": "function", "name": "write", "parameters": form] : ["type": "function", "function": ["name": "write", "parameters": form]]
+        return [path == "/v1/responses" ? "input" : "messages": user(.string(q)), path == "/v1/responses" ? "max_output_tokens" : "max_tokens": 5000, "tools": [tool], "stream": .bool(stream)]
+    }
+    /// The calls in a stream, put together as a program would do it: each piece belongs to the call that was announced before.
+    func calls(_ path: String, _ events: [(String?, JSON)]) -> [(id: String?, name: String?, pieces: [String])] {
+        var all: [(id: String?, name: String?, pieces: [String])] = [], at: JSON?
+        func begin(_ id: JSON?, _ name: JSON?) { all.append((id?.string, name?.string, [])) }
+        func add(_ s: JSON?) { #expect(!all.isEmpty); if !all.isEmpty { all[all.count - 1].pieces.append(s?.string ?? "?") } }
+        for (_, e) in events {
+            for t in e["choices"]?.array?.first?["delta"]?["tool_calls"]?.array ?? [] {
+                if t["id"] != nil { begin(t["id"], t["function"]?["name"]); #expect(t["function"]?["arguments"] == "") } else { add(t["function"]?["arguments"]) }; #expect(t["index"]?.int == all.count - 1)
+            }
+            switch e["type"]?.string {
+            case "content_block_start" where e["content_block"]?["type"] == "tool_use": begin(e["content_block"]?["id"], e["content_block"]?["name"]); at = e["index"]
+            case "content_block_delta" where e["delta"]?["type"] == "input_json_delta": add(e["delta"]?["partial_json"]); #expect(e["index"] == at)
+            case "response.output_item.added" where e["item"]?["type"] == "function_call": begin(e["item"]?["call_id"], e["item"]?["name"]); at = e["item"]?["id"]
+            case "response.function_call_arguments.delta": add(e["delta"]); #expect(e["item_id"] == at)
+            default: break
+            }
+        }
+        return all
+    }
+    /// The same from an answer that comes as a whole
+    func calls(_ path: String, _ x: JSON) -> [(name: String?, arguments: String?)] {
+        switch path {
+        case "/v1/messages": return (x["content"]?.array ?? []).filter { $0["type"] == "tool_use" }.map { ($0["name"]?.string, $0["input"]?.compact) }
+        case "/v1/responses": return (x["output"]?.array ?? []).filter { $0["type"] == "function_call" }.map { ($0["name"]?.string, $0["arguments"]?.string) }
+        default: return (x["choices"]?.array?[0]["message"]?["tool_calls"]?.array ?? []).map { ($0["function"]?["name"]?.string, $0["function"]?["arguments"]?.string) }
+        }
+    }
+    @Test(arguments: ["/v1/chat/completions", "/v1/responses", "/v1/messages"]) func callsComeWhileTheyAreWritten(_ path: String) async throws {
+        let content = "# \"Title\"\n\n\tC:\\new 👍🏽 é\r\n</parameter>\n</function>\n\n", talk = "Two files.<tool_call>\n<function=write>\n<parameter=path>\na b.md\n</parameter>\n<parameter=content>\n\(content)\n</parameter>\n<parameter=lines>\n12\n</parameter>\n</function>\n"
+            + "<tool_call>\n<function=write>\n<parameter=content>\nshort\n</parameter>\n</function>\n<tool_call>\n<function=now>\n</function>\n"
+        let want: [JSON] = [["path": "a b.md", "content": .string(content), "lines": 12], ["content": "short"], [:]], events = try await post(path, ask(path, talk, stream: true)).events, parts = calls(path, events), whole = calls(path, try await post(path, ask(path, talk, stream: false)).json)
+        #expect(events.allSatisfy { $0.1 != "broken" }); #expect(parts.map(\.name) == ["write", "write", "now"]); #expect(Set(parts.map(\.id)).count == 3); #expect(parts[0].pieces.count > 10); #expect(parts.allSatisfy { !$0.pieces.contains("") })
+        #expect(parts.map { $0.pieces.joined() } == want.map(\.compact)); #expect(whole.map(\.arguments) == want.map(\.compact)); #expect(whole.map(\.name) == parts.map(\.name))
+        if path == "/v1/responses" { #expect(calls(path, events.last!.1["response"]!).map(\.arguments) == want.map(\.compact)); #expect(events.filter { $0.0 == "response.function_call_arguments.done" }.map { $0.1["arguments"] } == want.map { .string($0.compact) }) }
+    }
+    /// Ollama's own API has no pieces of calls.
+    @Test func ollamaSendsCallsAsAWhole() async throws {
+        let ask: JSON = ["messages": user("<tool_call>\n<function=write>\n<parameter=content>\na long text\n</parameter>\n</function>\n"), "think": false], lines = try await post("/api/chat", ask).text.split(separator: "\n").map { try JSON(parsing: String($0)) }
+        #expect(lines.count == 2); #expect(lines[0]["message"]?["tool_calls"]?.array?.map { $0["function"] } == [["name": "write", "arguments": ["content": "a long text"]]]); #expect(lines[1]["done"] == true)
+    }
+    @Test(arguments: ["/v1/chat/completions", "/v1/responses", "/v1/messages"]) func stopsTheModelWhenTheClientLeavesInTheMiddleOfACall(_ path: String) async throws {
+        try await with { (u: URL) async throws -> Void in
+            var r = URLRequest(url: URL(string: path, relativeTo: u)!); r.httpMethod = "POST"; r.httpBody = Data(ask(path, "call forever", stream: true).compact.utf8)
+            let s = URLSession(configuration: .ephemeral), (bytes, _) = try await s.bytes(for: r); var n = 0; for try await l in bytes.lines where l.hasPrefix("data: ") && l.contains("on and ") { n += 1; if n > 5 { break } }; #expect(n > 5); #expect(!echo.stopped); s.invalidateAndCancel()
+            for _ in 0..<200 where !echo.stopped { try await Task.sleep(nanoseconds: 10_000_000) }; #expect(echo.stopped)
+            #expect(calls(path, try await get(u, path, method: "POST", body: ask(path, "call", stream: true).compact).events).map { $0.pieces.joined() } == [#"{"a":1,"b":"zwei"}"#, "{}"])          // and it is there for the next one
+        }
     }
 
     // MARK: Ollama

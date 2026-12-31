@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Tool calls come while the model writes them, in the streams of Chat Completions, Responses and Messages: first which tool it is, then its arguments as pieces of JSON text. Coding agents that show this, such as pi, now let a file grow on the screen. Before,
+  a call came as a whole at its end, and pi showed nothing but "Working..." for the 37 seconds in which the model wrote a file of 230 lines. Answers without a stream and Ollama's API have not changed. [More about it](docs/api.md#tool-calls).
+- In the Swift package, `Assistant.Output` has two new cases for this, `calling` and `arguments`. `call` still brings the whole call at its end, so a program that does not show calls early can ignore them, but a `switch` over all cases has to name them. If you
+  have written a `Backend` of your own for `DoryServer`, it has to send both before `call`, because the server's streams take the call from them now.
+
 ## 0.3.0 (2026-12-31)
 
 - `dory launch pi` starts a coding agent that works with the model on this Mac, in the current folder, with a server that ends together with it. It knows opencode, pi, Claude Code, Codex, goose, Qwen Code, aider, Claw and mini-swe-agent, and

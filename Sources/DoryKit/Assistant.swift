@@ -73,7 +73,9 @@ public actor Assistant {
         public init(continuing text: String) { input = .text(text) }
     }
     public enum Finish: Sendable, Equatable { case end, limit, stop(String), calls }
-    public enum Output: Sendable { case reasoning(String), text(String), call(ToolCall), done(Finish, Answer) }
+    /// What the model writes, piece by piece. A call is announced with `calling` as soon as its name is there. Then the JSON text of its arguments comes bit by bit in `arguments`, and at the
+    /// end all of it in `call`, which is enough for a program that does not want to show the call while it is being written. Calls come one after the other.
+    public enum Output: Sendable { case reasoning(String), text(String), calling(id: String, name: String), arguments(String), call(ToolCall), done(Finish, Answer) }
 
     /// Answers piece by piece. The last piece says why the answer ended and what it took. Stop reading, or cancel the task that reads, to stop the model.
     public nonisolated func respond(to request: Request) -> AsyncThrowingStream<Output, Error> {
@@ -137,7 +139,9 @@ public actor Assistant {
             for p in pieces where found == nil {
                 switch p {
                 case .reasoning(let s): out.yield(.reasoning(s))
-                case .call(let c): say(stops.rest()); out.yield(.call(c)); called = true
+                case .calling(let id, let name): say(stops.rest()); out.yield(.calling(id: id, name: name))
+                case .arguments(let s): out.yield(.arguments(s))
+                case .call(let c): out.yield(.call(c)); called = true
                 case .text(let t): let (s, stop) = stops.add(t); say(s); found = stop
                 }
             }

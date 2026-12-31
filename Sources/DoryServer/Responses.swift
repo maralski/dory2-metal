@@ -47,7 +47,7 @@ extension API {
             if !w.reasoning.isEmpty { items.append(reasoning(API.id("rs_"), w.reasoning)) }; if !w.text.isEmpty || w.calls.isEmpty { items.append(message(API.id("msg_"), w.text, w.finish == .limit ? "incomplete" : "completed")) }
             items += w.calls.map { call(API.id("fc_"), $0) }; return try await out.send(await finish(w, items))
         }
-        out.stream(API.events, idle: API.idle); let pieces = try await start(r); try await out.begin(); var number = 0, items: [JSON] = [], w = Whole(), open: (kind: String, id: String, text: String)?
+        out.stream(API.events, idle: API.idle); let pieces = try await start(r); try await out.begin(); var number = 0, items: [JSON] = [], w = Whole(), open: (kind: String, id: String, text: String)?, calling = ""
         func event(_ type: String, _ m: JSON.Member...) async throws { let v = JSON.object([.init("type", .string(type)), .init("sequence_number", JSON(number))] + m); number += 1; try await out.write("event: \(type)\ndata: \(v.compact)\n\n") }
         func close(_ status: String = "completed") async throws {
             guard let o = open else { return }; open = nil; let thinks = o.kind == "reasoning", at = JSON.Member("output_index", JSON(items.count)), item = JSON.Member("item_id", .string(o.id)), zero = JSON.Member(thinks && summary ? "summary_index" : "content_index", 0), done: JSON
@@ -70,10 +70,11 @@ extension API {
             switch p {
             case .reasoning(let s): w.reasoning += s; try await write("reasoning", s)
             case .text(let s): w.text += s; try await write("text", s)
+            case .calling(let id, let name): try await close(); calling = API.id("fc_"); try await event("response.output_item.added", .init("output_index", JSON(items.count)), .init("item", call(calling, ToolCall(id: id, name: name, arguments: [:]), "in_progress")))
+            case .arguments(let s): try await event("response.function_call_arguments.delta", .init("item_id", .string(calling)), .init("output_index", JSON(items.count)), .init("delta", .string(s)))
             case .call(let c):
-                try await close(); w.calls.append(c); let new = API.id("fc_"), at = JSON.Member("output_index", JSON(items.count)), item = JSON.Member("item_id", .string(new)), args = JSON.string(c.arguments.compact)
-                try await event("response.output_item.added", at, .init("item", call(new, c, "in_progress"))); try await event("response.function_call_arguments.delta", item, at, .init("delta", args)); try await event("response.function_call_arguments.done", item, at, .init("name", .string(c.name)), .init("arguments", args))
-                let done = call(new, c); try await event("response.output_item.done", at, .init("item", done)); items.append(done)
+                w.calls.append(c); let at = JSON.Member("output_index", JSON(items.count)), done = call(calling, c); try await event("response.function_call_arguments.done", .init("item_id", .string(calling)), at, .init("name", .string(c.name)), .init("arguments", .string(c.arguments.compact)))
+                try await event("response.output_item.done", at, .init("item", done)); items.append(done)
             case .done(let e, let a):
                 w.finish = e; w.answer = a; if w.text.isEmpty && w.calls.isEmpty && e != .limit { try await write("text", "") }; try await close(e == .limit ? "incomplete" : "completed")
                 let v = await finish(w, items); try await event(e == .limit ? "response.incomplete" : "response.completed", .init("response", v))

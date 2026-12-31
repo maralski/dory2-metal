@@ -87,7 +87,7 @@ struct Talk {
         switch p {
         case .reasoning(let s): reply!.tokens += 1; reply!.reasoning += s; reply!.thoughts.add(s); let rows = reply!.thoughts.finished(); if showsAll { show(thoughts: rows) } else { reply!.recent = (reply!.recent + rows.filter { !$0.isEmpty }).suffix(5) }
         case .text(let s): endReasoning(); reply!.tokens += 1; reply!.text += s; reply!.markdown.add(s); let lines = reply!.markdown.finished(); show(answer: lines)
-        case .call: break
+        case .calling, .arguments, .call: break
         case .done(let f, let a): reply!.end = (f, a)
         }
     }
