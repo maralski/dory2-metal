@@ -10,6 +10,9 @@
   the JSON text and reported a whole call, so an agent could write a file that ends in the middle without knowing it. Codex and Claude Code do not run such a call. pi up to version 0.80.3 does, whatever the server says, but not with `dory launch pi`.
   [More about it](docs/api.md#tool-calls).
 - In the Swift package, a call that the limit cuts off is announced with `calling`, but its `call` never comes, and the answer ends with `limit`, not with `calls`. A `Backend` of your own should do the same.
+- When the limit for reasoning strikes in the middle of a tool call, the call stays as the model writes it. Before, `dory` wrote "I have thought about this for long enough, so I will answer now." into it, and an agent could write a file with that sentence in it. This
+  needs a call that the model begins before it has ended its reasoning, and that was only seen when it was provoked: in the first 1,100 tokens of 50 answers to requests like those of pi, Codex and Claude Code, the model never did it by itself. Such a call now ends the
+  reasoning, and what follows it counts as the answer.
 
 ## 0.3.0 (2026-12-31)
 

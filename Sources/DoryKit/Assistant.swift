@@ -114,6 +114,11 @@ public actor Assistant {
     }
     static let textStart = 1
     static let enough = "\n\nI have thought about this for long enough, so I will answer now.\n"
+    /// Ends the reasoning when it has taken long enough, unless the model has ended it by then, with `</think>` or by beginning a call: words put into a call could end up in a file. Whatever comes after the start of a call no
+    /// longer counts as reasoning, even if the model goes on with it there, and ends at the limit for the whole answer at the latest. Without tools, the mark of a call is ordinary text and ends nothing.
+    static func interruption(_ r: Request, within limit: Int, _ t: Tokenizer) -> Dory.Interruption? {
+        r.reasons ? Dory.Interruption(after: r.reasoning(within: limit), unless: r.tools.isEmpty ? [OutputParser.thinkEnd] : [OutputParser.thinkEnd, OutputParser.callStart], tokens: t.encode(enough) + [OutputParser.thinkEnd]) : nil
+    }
 
     /// How many tokens of the prompt the next one of the conversation starts with, too. The words that ask for short reasoning follow the last question only, and
     /// can share a token with its end. Nil: everything up to the answer stays.
@@ -150,7 +155,7 @@ public actor Assistant {
                 }
             }
         }
-        var ended = false; let interruption = thinking ? Dory.Interruption(after: r.reasoning(within: limit), unless: OutputParser.thinkEnd, tokens: tokenizer.encode(Assistant.enough) + [OutputParser.thinkEnd]) : nil
+        var ended = false; let interruption = Assistant.interruption(r, within: limit, tokenizer)
         let a = try model.write(after: prompt, lasting: ready.lasting, limit: limit, loops: r.loops ?? loops, sampling: r.sampling, guide: r.call == .free ? guide : nil, interruption: interruption, guess: r.guess, draft: nil, reuse: true) { token in
             if Dory.ends.contains(token) { ended = true; return false }
             if chat { send(parser.add(token)) } else { let s = plain.add(token); if !s.isEmpty { send([.text(s)]) } }

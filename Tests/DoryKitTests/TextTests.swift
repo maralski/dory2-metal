@@ -207,6 +207,16 @@ private func readAtOnce(_ raw: String, _ tools: [Tool]) -> ToolCall? {
         r.mostReasoning = 300; #expect(r.reasoning(within: 4096) == 300); r.mostReasoning = nil; #expect(r.reasoning(within: 50_000) == 48_976); #expect(r.reasoning(within: 1) == 1)
         for (limit, thinks) in [(1, false), (63, false), (64, true)] { r.limit = limit; #expect(r.thinks == thinks) }; r.think = false; #expect(!r.thinks)
     }
+    /// The limit for reasoning can strike after any token, and nothing keeps the model from beginning a call without `</think>`. The sentence that ends the reasoning must not get into such a call, or an agent writes it into a
+    /// file, nor into what comes after the call. So it may only come while the model still reasons. Without tools, `<tool_call>` is part of the reasoning like any other word.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`"), arguments: ["", "</think>\n\n"]) func theLimitForReasoningLeavesCallsAlone(_ end: String) throws {
+        let t = try #require(words), thought = "I write it.\n", answer = t.encode(thought + end + "<tool_call>\n<function=write>\n<parameter=content>\nline 1\nline 2\n</parameter>\n</function>\n</tool_call>\nDone.")
+        for tools in [[Self.write], []] { let over = answer.firstIndex { $0 == OutputParser.thinkEnd || $0 == OutputParser.callStart && !tools.isEmpty } ?? answer.count; for n in 1...answer.count {
+            var r = Assistant.Request([Message(.user, "Write two lines.")]); r.tools = tools; r.mostReasoning = n; let i = try #require(Assistant.interruption(r, within: 4096, t)), strikes = i.belongs(in: answer[..<n], room: 4096 - n); #expect(i.after == n && strikes == (n <= over), "after \(n) tokens")
+            var p = OutputParser(t, thinking: true, tools: tools), reasoning = "", said = "", calls: [ToolCall] = []; for piece in (answer[..<n] + (strikes ? i.tokens : []) + answer[n...]).flatMap({ p.add($0) }) + p.end() { switch piece { case .reasoning(let s): reasoning += s; case .text(let s): said += s; case .call(let c): calls.append(c); default: break } }
+            #expect(calls.map(\.arguments) == (tools.isEmpty ? [] : [["content": "line 1\nline 2"]]), "after \(n) tokens"); if !strikes, !tools.isEmpty { #expect(reasoning == thought && said == "Done.", "after \(n) tokens") }
+        } }
+    }
     @Test func findsStopsAcrossPieces() {
         var f = StopFinder(["END", "\n\n"]); #expect(f.add("abc E") == ("abc ", nil)); #expect(f.add("N") == ("", nil)); #expect(f.add("X\n") == ("ENX", nil)); let r = f.add("\nrest"); #expect(r.0 == "" && r.found == "\n\n")
         var g = StopFinder(["END"]); #expect(g.add("fine EN") == ("fine ", nil)); #expect(g.rest() == "EN")

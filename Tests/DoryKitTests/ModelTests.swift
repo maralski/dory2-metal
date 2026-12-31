@@ -202,6 +202,7 @@ struct ModelTests {
     func ask(_ q: String, think: Bool = false) -> Assistant.Request { var r = Assistant.Request([Message(.user, q)]); r.think = think; r.sampling = greedy; r.limit = 1500; return r }
     static let weather = Tool(name: "get_weather", description: "Current weather in a city", parameters: ["type": "object", "properties": ["city": ["type": "string"], "days": ["type": "integer"]], "required": ["city"]])
     static let clock = Tool(name: "get_time", description: "Current time in a city", parameters: ["type": "object", "properties": ["city": ["type": "string"]], "required": ["city"]])
+    static let write = Tool(name: "write", description: "Writes a file", parameters: ["type": "object", "properties": ["path": ["type": "string"], "content": ["type": "string"]], "required": ["path", "content"]])
 
     @Test func separatesReasoningFromTheAnswer() async throws { let x = try await all(ask("What is 17 times 23?", think: true)); #expect(!x.reasoning.isEmpty); #expect(x.text.contains("391")); #expect(!x.text.contains("</think>")); #expect(x.finish == .end) }
     @Test(arguments: [1, 4]) func answersWhenItHasThoughtForLongEnough(_ k: Int) async throws {
@@ -238,13 +239,21 @@ struct ModelTests {
     }
     /// A program can allow too few tokens for a long call. What there is of it then is no call, or half a file would be written.
     @Test func doesNotCallWhatTheLimitCutOff() async throws {
-        var r = ask("Write the numbers from 1 to 50 to numbers.txt, one per line."); r.tools = [Tool(name: "write", description: "Writes a file", parameters: ["type": "object", "properties": ["path": ["type": "string"], "content": ["type": "string"]], "required": ["path", "content"]])]
+        var r = ask("Write the numbers from 1 to 50 to numbers.txt, one per line."); r.tools = [ModelTests.write]
         let whole = try await all(r), json = try #require(whole.calls.first?.arguments.compact); #expect(whole.finish == .calls && whole.cut == nil); #expect(whole.calls[0].arguments["content"]?.string?.contains("50") == true)
         r.limit = whole.answer.tokens.count / 2; let half = try await all(r), cut = try #require(half.cut); #expect(half.finish == .limit && half.calls.isEmpty); #expect(cut.contains("content") && json.hasPrefix(cut) && cut != json)
         // A whole call before it does not make the answer complete. It is when the last mark of the last call is there, even if the model wanted to say more.
         r = ask("What is the weather in Oslo, and what time is it there? Ask for both at once."); r.tools = [ModelTests.weather, ModelTests.clock]; let both = try await all(r), ends = both.answer.tokens.indices.filter { both.answer.tokens[$0] == OutputParser.callEnd }
         try #require(both.calls.map(\.name) == ["get_weather", "get_time"] && ends.count == 2); r.limit = ends[1]; let one = try await all(r); #expect(one.finish == .limit && one.calls.map(\.name) == ["get_weather"] && one.cut != nil)
         r.limit = ends[1] + 1; let two = try await all(r); #expect(two.finish == .calls && two.calls.map(\.arguments) == both.calls.map(\.arguments) && two.cut == nil)
+    }
+    /// The model begins a call without `</think>`, and then the limit for reasoning strikes, at the start of the call and in the middle of the text for the file. The answer stays as it is without a limit. By itself, the model was never seen to
+    /// begin a call like that. So here it cannot write `</think>`, and the marks for the start of a call and for the end of the answer (11) are likelier than usual.
+    @Test func theLimitForReasoningDoesNotInterruptACall() async throws {
+        var r = ask("Save the text \"The ferry leaves at seven.\" in ferry.txt.", think: true); r.tools = [ModelTests.write]; r.sampling.bias = [OutputParser.thinkEnd: -100, OutputParser.callStart: 15, 11: 15]; let x = try await all(r), t = x.answer.tokens
+        let begun = try #require(t.firstIndex(of: OutputParser.callStart)), inside = try #require(t.indices.first { $0 > begun && ModelTests.words.decode(Array(t[begun...$0])).hasSuffix("The ferry") })
+        try #require(!t.contains(OutputParser.thinkEnd) && x.calls.map(\.arguments) == [["path": "ferry.txt", "content": "The ferry leaves at seven."]] && x.finish == .calls)
+        for n in [begun + 1, inside + 1] { r.mostReasoning = n; let y = try await all(r); #expect(y.calls.map(\.arguments) == x.calls.map(\.arguments), "after \(n) of \(t.count) tokens"); #expect(y.answer.tokens == t, "after \(n) of \(t.count) tokens") }
     }
     @Test func theSameSeedGivesTheSameAnswer() async throws { var r = ask("Invent a name for a boat."); r.sampling = Sampling(); r.sampling.seed = 5; r.limit = 40; let a = try await all(r), b = try await all(r); #expect(a.text == b.text) }
     @Test func aWrongRequestDoesNotWaitForItsTurn() async throws {

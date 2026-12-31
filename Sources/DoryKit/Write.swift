@@ -28,8 +28,11 @@ extension Dory {
     public func write(after prompt: [Int], limit: Int = 3000, loops: Int? = nil, sampling: Sampling = Sampling(), guess: Bool = true, draft: Bool? = nil, reuse: Bool = true, each: (Int) -> Bool = { _ in true }) throws -> Answer {
         try write(after: prompt, limit: limit, loops: loops, sampling: sampling, guide: nil, guess: guess, draft: draft, reuse: reuse, each: each)
     }
-    /// Tokens to add in place of the model's own once an answer has `after` tokens, unless `unless` is among them by then.
-    struct Interruption { var after: Int, unless: Int, tokens: [Int] }
+    /// Tokens to add in place of the model's own once an answer has `after` tokens, unless one of `unless` is among them by then.
+    struct Interruption { var after: Int, unless: Set<Int>, tokens: [Int]
+        /// Whether to add them to this answer, to which the limit allows `room` more tokens.
+        func belongs(in answer: ArraySlice<Int>, room: Int) -> Bool { room > tokens.count && !answer.contains(where: unless.contains) }
+    }
     /// `lasting`: how many tokens of the prompt the conversation's next one starts with, too, if what follows them is for this answer only.
     func write(after prompt: [Int], lasting: Int? = nil, limit: Int = 3000, loops: Int? = nil, sampling: Sampling = Sampling(), guide: Guide?, interruption: Interruption? = nil, guess: Bool = true, draft: Bool? = nil, reuse: Bool = true, each: (Int) -> Bool = { _ in true }) throws -> Answer {
         precondition(!prompt.isEmpty && limit > 0); var a = Answer(), text = prompt, picker = Picker(sampling, guide); let start = Date(), end = prompt.count - 1, stays = min(lasting ?? end, end)
@@ -45,8 +48,8 @@ extension Dory {
         var guesser = Guesser(text, cost: Dory.callTime), go = each(token), interruption = interruption
         while go, !Dory.ends.contains(token), text.count - prompt.count < limit {
             if let i = interruption, text.count - prompt.count >= i.after {
-                interruption = nil; let room = limit - (text.count - prompt.count)
-                if room > i.tokens.count, !text[prompt.count...].contains(i.unless) {
+                interruption = nil
+                if i.belongs(in: text[prompt.count...], room: limit - (text.count - prompt.count)) {
                     for t in i.tokens where go { picker.wrote(t); text.append(t); go = each(t) }; guard go else { break }
                     token = picker.pick(try read(text: Array(text[seen...])).baseAddress!, at: text.count).token; picker.wrote(token); text.append(token); guesser.other(i.tokens + [token]); go = each(token); continue
                 }
