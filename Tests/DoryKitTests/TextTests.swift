@@ -565,7 +565,7 @@ extension Picker {
         let blanks: [(String, Float)] = [("\n", 4), (" ", 3.5), ("   ", 3)], x = "{\"a\": \"x\"", y = x + ", \"b\": 1, \"c\": [\"y\""
         for how in [Sampling.greedy] + (0..<10).map({ Sampling(seed: $0) }) {
             for (s, wrong, right) in [("{", "2", "\""), ("{\"a\"", ",", ":"), (x, "}", ","), (x + ", \"b\":", " \"", "1"), (x + ", \"b\": 1", "}", ","), (y, "}", "]"), (y + "]", ",", "}")] {
-                let wants = [(wrong, 9), (" -", 2), (right, 1)] + blanks; #expect(try ["\n", " ", "   "].contains(pick(wants, after(s), how)), "after \(s)")
+                let wants: [(String, Float)] = [(wrong, 9), (" -", 2), (right, 1)] + blanks; #expect(try ["\n", " ", "   "].contains(pick(wants, after(s), how)), "after \(s)")
                 for blank in ["\n", " ", "  \n"] { #expect(try pick(wants.filter { $0.0 != " -" }, after(s + blank), how) == right, "after \(s + blank)"); #expect(try pick([(right, -5), ("\n", 9)], after(s + blank), how) == "\n", "after \(s + blank)") }
             }
             #expect(try [" ", "   "].contains(pick([("\n", 9), ("x", -9)] + blanks.dropFirst(), after(x.dropLast() + "  "), how)))                       // in a text, blanks are words like others
