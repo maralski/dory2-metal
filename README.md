@@ -55,7 +55,7 @@ dory chat --weights 4bit --brief --stats
 ```
 
 ```
-  ╭───╮    dory2-metal 0.3.0
+  ╭───╮    dory2-metal 0.4.0
 ──┤ ◉ ├──  Dory2.0-4B · 4-bit weights · 4 loops · short reasoning
   ╰───╯    ~/.dory2/dory2-4b-4bit
 
@@ -228,7 +228,7 @@ already read. `DoryServer` is a product too, to offer the APIs from your app. Th
   repeats, such as code being edited, is looked up instead. The full model still picks every word itself.
 - **Silent neurons are skipped.** In the loop, only about one neuron in seven is active. The matrix behind them is stored by neuron, and only the active rows are read.
 - **Little is read twice.** Conversations that start the same, for example with an agent's long system message, continue from a snapshot of the model's state. So do agents that end every prompt with notes and replace them in the next one. Four conversations are remembered, and the one that is quickest to read again makes room for a new one. A new question changes how the turn before it is written down; the model reads that again right after its answer, while nobody is waiting.
-- **JSON that must fit.** With a schema, words that would break it are ruled out while the model writes. The same goes for [tool calls](docs/api.md#the-form-of-tool-calls).
+- **JSON that must fit.** With a schema, words that would break it are ruled out while the model writes. The same goes for [tool calls](docs/api.md#the-form-of-tool-calls), except for values that the model does not have.
 
 ## Limits
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2027-01-01)
 
 - Tool calls come while the model writes them, in the streams of Chat Completions, Responses and Messages: first which tool it is, then its arguments as pieces of JSON text. Coding agents that show this, such as pi, now let a file grow on the screen. Before,
   a call came as a whole at its end, and pi showed nothing but "Working..." for the 37 seconds in which the model wrote a file of 230 lines. Answers without a stream and Ollama's API have not changed. [More about it](docs/api.md#tool-calls).
@@ -10,10 +10,11 @@
   the JSON text and reported a whole call, so an agent could write a file that ends in the middle without knowing it. Codex and Claude Code do not run such a call. pi up to version 0.80.3 does, whatever the server says, but not with `dory launch pi`.
   [More about it](docs/api.md#tool-calls).
 - In the Swift package, a call that the limit cuts off is announced with `calling`, but its `call` never comes, and the answer ends with `limit`, not with `calls`. A `Backend` of your own should do the same.
-- Tool calls have the form that the tool asks for, because words that would break it are ruled out while the model writes: only tools and parameters that exist, all that are required, and lists and objects as JSON that fits their schema. Before, the list of
-  changes that pi's `edit` takes was often broken; pi refused the call, and the model made the same mistake again. In 48 sessions with small editing tasks (12 different ones, without reasoning), pi refused 64 of 126 edits for their form before and 2 of 68 now.
-  34 files were right in the end, 25 before, after 220 turns instead of 375. In 78 single requests for two changes to public code, 39 answers were right, 17 before. The content can still be wrong: pi refused 14 of the 68 edits because the text to replace was
-  not in the file or two edits overlapped (5 of 126 before). Without a call, answers take as long as before; a call with a long list can take a little longer with 4 loops. [What is guaranteed, and what is not](docs/api.md#the-form-of-tool-calls).
+- Tool calls have the form that the tool asks for, because words that would break it are ruled out while the model writes: only tools and parameters that exist, all that are required, and lists and objects as JSON that fits their schema, except where the
+  model has no value that fits. Before, the list of changes that pi's `edit` takes was often broken; pi refused the call, and the model made the same mistake again. In 48 sessions with small editing tasks (12 different ones, without reasoning), pi refused
+  64 of 126 edits for their form before and 2 of 68 now. 34 files were right in the end, 25 before, after 220 turns instead of 375. In 78 single requests for two changes to public code, 39 answers were right, 17 before. The content can still be wrong: pi
+  refused 14 of the 68 edits because the text to replace was not in the file or two edits overlapped (5 of 126 before). Without a call, answers take as long as before; a call with a long list can take a little longer with 4 loops.
+  [What is guaranteed, and what is not](docs/api.md#the-form-of-tool-calls).
 - In the lists and objects of a call, the server puts in most of what the model forgets: the backslash before a quote inside a text, the quote that ends a text, and the last brackets.
 - The server does not make up what the model does not know. If the model writes `null` for a value that it does not have, that is what arrives, even if the schema does not allow it. Where the schema asks for a number, what the model writes stays as it is: a
   calculation such as `3 * 24`, which makes a string of the whole list, 2.5 in place of a whole number, or 35 if only 15, 30 and 60 are listed. So does a word that is not listed, such as Saturday where the schema lists the days from Monday to Friday. And a
