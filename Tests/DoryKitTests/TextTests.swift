@@ -372,22 +372,84 @@ extension Picker {
     @Test func aToolWithoutParametersGetsNone() {
         let t = Tool(name: "now", parameters: ["type": "object", "properties": [:], "additionalProperties": false]); #expect(follow(call("now"), [t]).complete); #expect(follow(call("now", ("zone", "x")), [t]).passed == "\n<function=now>\n<")
     }
-    /// Definitions elsewhere in the schema, values that may be null, and those that may be text as well
+    /// Definitions elsewhere in the schema, values that may be null, and those that may be text or a word as well
     @Test func knowsWhichValuesAreJSON() {
         let t = Tool(name: "find", parameters: ["type": "object", "$defs": ["Filter": ["type": "object", "properties": ["key": ["type": "string"], "in": ["type": "array", "items": ["type": "integer"], "minItems": 1]], "required": ["key"]]],
-            "properties": ["one": ["$ref": "#/$defs/Filter"], "some": ["anyOf": [["type": "array", "items": ["$ref": "#/$defs/Filter"]], ["type": "null"]]], "maybe": ["anyOf": [["$ref": "#/$defs/Filter"], ["type": "null"]]], "either": ["type": ["string", "array"]], "any": ["description": "x"]]])
+            "properties": ["one": ["$ref": "#/$defs/Filter"], "some": ["anyOf": [["type": "array", "items": ["$ref": "#/$defs/Filter"]], ["type": "null"]]], "maybe": ["anyOf": [["$ref": "#/$defs/Filter"], ["type": "null"]]], "either": ["type": ["string", "array"]], "word": ["anyOf": [["type": "array"], ["enum": ["all", nil]]]], "any": ["description": "x"]]])
         /// The value as the program gets it, or nil if the guide does not let it through
         func value(_ name: String, _ v: String) -> JSON? { let c = call("find", (name, v)); guard follow(c, [t]) == (c, true) else { return nil }; return OutputParser.value(v, t.parameters?["properties"]?[name]) }
         for name in ["one", "maybe"] { #expect(value(name, #"{"key": "a", "in": [1, 2]}"#) == ["key": "a", "in": [1, 2]]); for wrong in [#"{"in": [1]}"#, #"{"key": "a", "in": []}"#, "a"] { #expect(value(name, wrong) == nil) } }
         #expect(value("some", #"[{"key": "a"}]"#) == [["key": "a"]]); #expect(value("some", "None") == JSON.null); #expect(value("maybe", "null") == JSON.null); #expect(value("one", "null") == nil)
-        for name in ["either", "any"] { #expect(value(name, "[1") == "[1"); #expect(value(name, "[1]") == [1]) }
+        for name in ["either", "word", "any"] { #expect(value(name, "[1") == "[1"); #expect(value(name, "[1]") == [1]) }
     }
-    /// It follows 64 readings at once. If there are more, it could refuse a right one, so it lets the rest of the call through.
+    /// `n` kinds of objects that begin alike. Only the last member tells them apart.
+    private static func kinds(_ n: Int, _ first: JSON = ["type": "string"]) -> JSON {
+        ["anyOf": .array((0..<n).map { i -> JSON in ["type": "object", "properties": ["a": first, "kind": ["const": .string("kind \(i)")]], "required": ["a", "kind"], "additionalProperties": false] })]
+    }
+    private static func list(of items: JSON) -> Tool { Tool(name: "tag", parameters: ["type": "object", "properties": ["tags": ["type": "array", "items": items]], "required": ["tags"]]) }
+    /// It follows 256 readings at once. If there are more, it could refuse a right one, so it lets the rest of the call through, but only from there on.
     @Test func givesUpWhereItCannotFollowEveryReading() {
-        func tool(_ n: Int) -> Tool { Tool(name: "tag", parameters: ["type": "object", "properties": ["tags": ["type": "array", "items": ["enum": .array((0..<n).map { .string("tag \($0)") })]]], "required": ["tags"]]) }
-        for (n, v, ok) in [(60, "[\"tag 59\"]", true), (60, "[\"tag 60\"]", false), (100, "[\"tag 99\"]", true)] { let c = call("tag", ("tags", v)); #expect((follow(c, [tool(n)]) == (c, true)) == ok) }
+        func passes(_ n: Int, _ item: String) -> Bool { let c = call("tag", ("tags", "[\(item)]")); return follow(c, [Self.list(of: Self.kinds(n))]) == (c, true) }
+        for n in [250, 300] { #expect(passes(n, #"{"a": "x", "kind": "kind 249"}"#)); #expect(!passes(n, "1")) }; #expect(passes(300, #"{"a": "x", "kind": "kind 299"}"#))
+        for wrong in [#"{"a": "x", "kind": "kind 300"}"#, #"{"b": 1}"#] { #expect(!passes(250, wrong)); #expect(passes(300, wrong)) }
+        #expect(follow("\n<function=tag>\n<parameter=tag>", [Self.list(of: Self.kinds(300))]).passed == "\n<function=tag>\n<parameter=tag")
     }
     @Test func whatTheModelDidNotWriteSetsTheCallFree() { var g = CallGuide([Self.edit]); g.add(Array("\n<function=edit>\n<parameter=edits>\n[{I have thought".utf8)); #expect(g.isFree && g.complete && g.allows([0])) }
+
+    // MARK: - many possibilities
+
+    /// What the guide lets through of an answer, and whether it may end there
+    private func answer(_ s: String, _ schema: JSON) throws -> (passed: String, complete: Bool) {
+        var g = try JSONGuide(.schema(schema)), passed: [UInt8] = []; for b in s.utf8 { if !g.allows([b]) { break }; g.add([b]); passed.append(b) }; return (String(decoding: passed, as: UTF8.self), g.complete)
+    }
+    /// An `enum` can have any number of words, here one for every country. Each of them can be written, and nothing else, not even the beginning of one. In an object and in a call, every eighth is enough, with the first, the 65th and the last.
+    @Test func followsEveryWordOfALongList() throws {
+        let words = (0..<249).map { "tag \($0)" }, one: JSON = ["enum": .array(words.map { .string($0) })], member: JSON = ["type": "object", "properties": ["tag": one], "required": ["tag"]], tools = [Self.list(of: one)]
+        let places: [(start: String, end: String, follow: (String) throws -> (passed: String, complete: Bool))] = [
+            ("", "", { try answer($0, one) }), ("{\"tag\": ", "}", { try answer($0, member) }), ("\n<function=tag>\n<parameter=tags>\n[\"tag 7\", ", "]\n</parameter>\n</function>\n", { follow($0, tools) })]
+        for p in places {
+            for i in stride(from: 0, through: 248, by: p.start.isEmpty ? 1 : 8) { let s = p.start + "\"\(words[i])\"" + p.end; #expect(try p.follow(s) == (s, true)) }
+            for (wrong, passed) in [("tag 249", "tag 24"), ("tag 300", "tag 30"), ("tag", "tag"), ("tag ", "tag "), ("Tag 1", "")] { #expect(try p.follow(p.start + "\"\(wrong)\"" + p.end) == (p.start + "\"" + passed, false)) }
+        }
+    }
+    /// A number can be a whole word and the beginning of another one.
+    @Test func followsWordsThatBeginAlike() throws {
+        let some: JSON = ["enum": [100, 1, 12, 10, 12, 1.5, "1", "12", nil, false, [1, 2], ["a": 1]]], list: JSON = ["type": "array", "items": some]
+        for w in ["1", "10", "100", "12", "1.5", "\"1\"", "\"12\"", "null", "false", "[1,2]", "{\"a\":1}"] { let s = "[\(w), \(w)]"; #expect(try answer(s, list) == (s, true)); #expect(try answer(w, some) == (w, true)) }
+        for (wrong, passed) in [("13", "1"), ("1000", "100"), ("1.", "1."), ("1.55", "1.5"), ("\"1", "\"1"), ("\"123", "\"12"), ("[1]", "[1"), ("nul]", "nul"), ("true", "")] { #expect(try answer("[\(wrong)]", list).passed == "[" + passed, "\(wrong)") }
+        var free = try JSONGuide(.json); for b in #"{"a": [true, false, null, -1.5e3]}"#.utf8 { #expect(free.allows([b])); free.add([b]) }; #expect(free.complete)
+        // next to other things that begin the same
+        let open: JSON = ["type": "array", "items": ["anyOf": [some, ["type": "integer"], ["type": "string"], ["type": "array", "items": ["type": "integer"]]]]]
+        for w in ["1", "13", "1.5", "\"1\"", "\"13\"", "null", "[1,2]", "[1, 3]"] { let s = "[\(w), \(w)]"; #expect(try answer(s, open) == (s, true)) }; #expect(try answer("[1.4", open).passed == "[1." && answer("[true", open).passed == "[")
+    }
+    /// Members of an `anyOf` that are constants count as the words of an `enum`. Others are followed one by one, so there is a limit for those that begin alike.
+    @Test func followsManyAlternatives() throws {
+        let constants: JSON = ["oneOf": .array((0..<300).map { ["const": .string("tag \($0)"), "title": "A tag"] } + [["enum": [1, 2]], ["type": "null"]])]
+        for (s, ok) in [("\"tag 0\"", true), ("\"tag 299\"", true), ("2", true), ("null", true), ("\"tag 300\"", false), ("\"tag\"", false), ("3", false)] { #expect(try (answer(s, constants) == (s, true)) == ok) }
+        for (s, ok) in [(#"{"a": "x", "kind": "kind 0"}"#, true), (#"{"a": "x", "kind": "kind 255"}"#, true), (#"{"a": "x", "kind": "kind 256"}"#, false)] { #expect(try (answer(s, Self.kinds(256)) == (s, true)) == ok) }
+        let some = (0..<257).map { "x\($0)" }, parts: JSON = ["anyOf": .array(some.map { ["$ref": .string("#/$defs/" + $0)] }), "$defs": .object(some.map { .init($0, ["const": .string($0)]) })], many: JSON = ["anyOf": .array(some.map { ["type": "array", "items": ["const": .string($0)]] })]
+        for wrong in [Self.kinds(257), ["type": "array", "items": Self.kinds(257)], ["$ref": "#/$defs/x", "$defs": ["x": Self.kinds(257)]], ["anyOf": [Self.kinds(200), Self.kinds(200)]], parts, many] as [JSON] {
+            #expect { try JSONGuide(.schema(wrong)) } throws: { if case DoryError.text(let s) = $0 { s.contains("256") } else { false } }
+        }
+        let lists = (0..<200).map { i -> JSON in ["type": "array", "items": ["const": .number("\(i)")], "minItems": 1] }, both: JSON = ["anyOf": .array(lists + [Self.kinds(200)])]                // these begin with different signs
+        for s in ["[199, 199]", #"{"a": "x", "kind": "kind 199"}"#] { #expect(try answer(s, both) == (s, true)) }; #expect(try answer("[199, 198]", both).passed == "[199, 19")
+    }
+    /// Two ways to read a value are the same after it. If they stayed two, seven numbers would have 128 ways, and a call would be left alone there.
+    @Test func waysToReadAValueEndWithIt() throws {
+        for item in [["type": ["integer", "number"]], ["anyOf": [["type": "number"], ["enum": [1, 2]], ["type": "integer"]]], ["anyOf": [["type": "array", "items": ["type": "integer"]], ["type": "array"], ["type": "integer"]]]] as [JSON] {
+            let s = "[" + Array(repeating: "1", count: 400).joined(separator: ", "); #expect(try answer(s + "]", ["type": "array", "items": item]) == (s + "]", true)); #expect(try answer(s + ", x", ["type": "array", "items": item]).passed == s + ", ")
+            let c = "\n<function=tag>\n<parameter=tags>\n" + s; #expect(follow(c + ", x", [Self.list(of: item)]).passed == c + ", ")
+        }
+    }
+    /// Possibilities within possibilities multiply. That shows only while the model writes, so the answer has to end there.
+    @Test func saysWhenItCannotFollowEveryReading() throws {
+        let schema = Self.kinds(20, Self.kinds(20)); var g = try JSONGuide(.schema(schema)); for (s, many) in [("{\"a\": ", false), ("{", true), ("\"a\"", true)] { #expect(g.allows(Array(s.utf8))); g.add(Array(s.utf8)); #expect(g.tooMany == many) }
+        #expect(try JSONGuide(.schema(schema)).allows(Array(#"{"a": {"a": "x", "kind": "kind 19"}, "kind": "kind 19"}"#.utf8)))                 // it does not refuse what it cannot judge
+        let s = #"{"a": {"a": "x", "kind": "kind 15"}, "kind": "kind 14"}"#; #expect(try answer(s, Self.kinds(15, Self.kinds(16))) == (s, true))
+    }
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func anAnswerIsLostWithoutThem() throws {
+        let t = try #require(words); for (n, lost) in [(15, false), (20, true)] { var p = Picker(.greedy, try Guide(.schema(Self.kinds(n, Self.kinds(n))), t, thinking: false, tools: [])); for i in t.encode("{\"a\": {\"a") { #expect(!p.isLost); p.wrote(i); if p.isLost { break } }; #expect(p.isLost == lost) }
+    }
 
     // MARK: - word by word
 

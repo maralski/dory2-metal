@@ -265,6 +265,16 @@ struct ModelTests {
         var r = ask("Give me the RGB values of orange as JSON."); r.format = .json; #expect(try JSON(parsing: try await all(r).text).object != nil)
         r = ask("Write a poem about snow, in plain text, without any JSON."); r.format = .schema(schema); r.sampling.temperature = 1.5; r.sampling.seed = 3; #expect((try JSON(parsing: try await all(r).text))["cities"] != nil)          // also against the model's will
     }
+    /// 20 kinds of teams with 20 kinds of leads each: that is too much, and it shows after the first brackets. The answer ends with an error then, not with JSON that looks right, and the next one is not affected.
+    @Test func anAnswerThatCannotBeFollowedIsAnError() async throws {
+        func kinds(_ n: Int, _ what: String, _ first: JSON) -> JSON { ["anyOf": .array((0..<n).map { i -> JSON in ["type": "object", "properties": ["name": first, "kind": ["const": .string("\(what) \(i)")]], "required": ["name", "kind"], "additionalProperties": false] })] }
+        var r = ask("Invent a team."); r.format = .schema(kinds(20, "team", kinds(20, "lead", ["type": "string"]))); r.mostReasoning = 20
+        for think in [false, true] {
+            r.think = think; var text = ""; await #expect(throws: DoryError.self) { for try await p in try await ModelTests.dory.get().respond(to: r) { if case .text(let s) = p { text += s.filter { !$0.isWhitespace } } } }
+            #expect(text.hasPrefix("{\"name\":{") && text.count < 11, "\(text)")
+        }
+        r.think = false; r.format = .schema(kinds(20, "team", ["type": "string"])); let x = try JSON(parsing: try await all(r).text); #expect(x["kind"]?.string?.hasPrefix("team ") == true && x.object?.count == 2)
+    }
     @Test func stopsAtATextAndAtTheLimit() async throws {
         var r = ask("Count from 1 to 20, separated by commas."); r.stop = ["7"]; let x = try await all(r); #expect(x.finish == .stop("7")); #expect(x.text.contains("6")); #expect(!x.text.contains("7"))
         r.stop = []; r.limit = 5; let y = try await all(r); #expect(y.finish == .limit); #expect(y.answer.tokens.count == 5)

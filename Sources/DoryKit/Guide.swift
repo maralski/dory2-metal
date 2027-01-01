@@ -6,25 +6,27 @@ import Foundation
 public enum AnswerFormat: Sendable, Equatable {
     /// Any JSON object
     case json
-    /// JSON that fits a JSON schema. Members come in the order of the schema. `pattern`, `format` and limits on lengths and numbers are not enforced.
+    /// JSON that fits a JSON schema. Members come in the order of the schema. `pattern`, `format` and limits on lengths and numbers are not enforced. A schema that cannot be followed is an error, and so is one with more than
+    /// 256 kinds of objects or lists for the same place. An `enum` can be as long as you like.
     case schema(JSON)
 }
 
 /// Follows JSON byte by byte and says what may come next. Where a schema leaves several possibilities open, all of them are followed at once.
 struct JSONGuide {
-    /// What a schema allows at one place
-    indirect enum Node {
-        case any, text, number(whole: Bool), literal([UInt8]), either([Node]), list(Node, ClosedRange<Int>), object([Member], others: Node?), named(String)
-        struct Member { let name: String, key: [UInt8], value: Node, needed: Bool }
+    /// What a schema allows at one place. `literals`: one of these texts, in the order of their bytes and each only once; see `Builder.literals`.
+    indirect enum Node: Equatable {
+        case any, text, number(whole: Bool), literals([[UInt8]]), either([Node]), list(Node, ClosedRange<Int>), object([Member], others: Node?), named(String)
+        /// The `id` is its place in the schema. Two members are the same if that is, whatever else they have in common.
+        struct Member: Equatable { let id: Int, name: String, key: [UInt8], value: Node, needed: Bool; static func == (a: Member, b: Member) -> Bool { a.id == b.id } }
     }
-    private enum Frame {
+    private enum Frame: Equatable {
         case value(Node)
-        case literal([UInt8], Int)
+        case literals([[UInt8]], Range<Int>, at: Int)                 // the range: those that still fit. Together they are one way to read the text, however many there are.
         case string(escape: Int)                                      // 0: none, 1: after \, 2 to 5: hex digits to come + 1
         case number(Digits, whole: Bool)
         case list(Node, ClosedRange<Int>, count: Int, open: Bool)     // `open`: a comma was read, so an item has to follow
         case object([Node.Member], others: Node?, next: Int, count: Int, open: Bool)
-        case key([(Int, [UInt8])], at: Int, [Node.Member], others: Node?, count: Int)
+        case key([Int], at: Int, [Node.Member], others: Node?, count: Int)       // the members whose names still fit
         case anyKey(Node, escape: Int), colon(Node)
     }
     private enum Digits { case minus, zero, whole, dot, fraction, e, sign, exponent; var done: Bool { switch self { case .zero, .whole, .fraction, .exponent: true; default: false } } }
@@ -32,35 +34,48 @@ struct JSONGuide {
     /// bracket, or a comma comes before the end of a list or an object.
     private enum Repair { case quote, late, comma }
     /// One way to read the text. The last frame is the innermost. It `lacks` the last quote until the next member's name or the end has shown that the text was over.
-    private struct State { var stack: [Frame], space = 0, repairs: [(at: Int, what: Repair)] = [], lacks = false }
+    private struct State: Equatable { var stack: [Frame], space = 0, repairs: [(at: Int, what: Repair)] = [], lacks = false
+        /// From the innermost frame on, because that is where they differ
+        static func == (a: State, b: State) -> Bool { a.stack.count == b.stack.count && a.stack.indices.reversed().allSatisfy { a.stack[$0] == b.stack[$0] } && a.space == b.space && a.lacks == b.lacks && a.repairs.elementsEqual(b.repairs) { $0 == $1 } }
+    }
     /// The last text in a call: which brackets are open in it, which ones at its end close nothing in it (the last two of `[1, 2]]}`), where it ends without the blanks there, and whether there is a quote before them.
     /// `white`: it begins or ends with white space there. `alone`: the last closing bracket came after such a place. `odd`: after the last `[` in it, there is a quote without its partner, as in `x["a`.
     /// `first`: after it, there is neither a quote nor a comma, as in `[^`.
     private struct LastText { var open: [UInt8] = [], extra: [UInt8] = [], end = 0, quoted = false, white = true, alone = false, odd = false, first = false }
-    private static let mostSpace = 60, mostStates = 64
+    /// With so many states, it takes about as long as the model for a word.
+    private static let mostSpace = 60, mostStates = 256
+    static let lost = DoryError.text("the schema leaves more than \(mostStates) possibilities open at the same place, and no more can be followed")
 
     private let names: [String: Node], inCall: Bool; private var states: [State], text = LastText(), at = 0, comma = 0, gap: [UInt8]?
-    /// There were more ways to read the text than it follows. From there on, it may refuse something that the schema allows.
+    /// There were more ways to read the text than it follows, so it has lost some. What they allow would be refused from there on: an answer ends with the error `lost`, and in a call the guide gives up.
     private(set) var tooMany = false
 
-    init(_ f: AnswerFormat) throws {
+    /// `whole`: a schema is refused if it is clear from the start that there can be too many ways to read a text. Otherwise that shows on the way, in `tooMany`.
+    init(_ f: AnswerFormat, whole: Bool = true) throws {
         switch f {
         case .json: self.init(.object([], others: .any), [:])
-        case .schema(let s): var b = Builder(root: s); let n = try b.node(s); try b.checkCircles(); self.init(n, b.names)
+        case .schema(let s): var b = Builder(root: s); let n = try b.node(s); try b.checkCircles(); if whole { try b.checkChoices() }; self.init(n, b.names)
         }
     }
     /// `end`: in a call, the text that has to follow the JSON
-    private init(_ n: Node, _ names: [String: Node], then end: [UInt8] = []) { self.names = names; inCall = !end.isEmpty; states = [State(stack: (end.isEmpty ? [] : [.literal(end, 0)]) + [.value(n)])] }
+    private init(_ n: Node, _ names: [String: Node], then end: [UInt8] = []) { self.names = names; inCall = !end.isEmpty; states = [State(stack: (end.isEmpty ? [] : [.literals([end], 0..<1, at: 0)]) + [.value(n)])] }
     /// Whether the answer may end here
     var complete: Bool { states.contains { $0.stack.isEmpty || $0.stack.count == 1 && { if case .number(let d, _) = $0 { return d.done }; return false }($0.stack[0]) } }
     func allows(_ bytes: [UInt8]) -> Bool {
         if escape == 0, bytes.allSatisfy({ $0 >= 32 && $0 != 34 && $0 != 92 }) { return true }        // most words inside a text
-        var g = self; return bytes.allSatisfy { g.next($0) }
+        var g = self; return bytes.allSatisfy { g.next($0) || g.tooMany }
     }
     mutating func add(_ bytes: [UInt8]) { for b in bytes { _ = next(b) } }
     /// Goes on by one byte. False if it cannot stand here.
     mutating func next(_ b: UInt8) -> Bool {
-        var out: [State] = []; for s in states { JSONGuide.step(s, b, names, &out); if let s = ended(s, before: b) { JSONGuide.step(s, b, names, &out) }; if let s = late(s, b) { out.append(s) }; if let s = withoutComma(s, before: b) { JSONGuide.step(s, b, names, &out) } }
+        var out: [State] = [], last = 0
+        for s in states {
+            let n = out.count, depth = max(last, s.stack.count); last = s.stack.count
+            JSONGuide.step(s, b, names, &out); if let s = ended(s, before: b) { JSONGuide.step(s, b, names, &out) }; if let s = late(s, b) { out.append(s) }; if let s = withoutComma(s, before: b) { JSONGuide.step(s, b, names, &out) }
+            // Two ways to read a value, such as `integer` and `number`, are the same again after it. They stand next to each other. If both stayed, a list of such values would double them with every item. The word `1` of
+            // an `enum` is over at its last digit, but the number `1` only at the comma after it. So it counts how deep either of them was.
+            if n > 0, out.count > n, out[n].stack.count < depth, out[n] == out[n - 1] { out.remove(at: n) }
+        }
         if out.count > JSONGuide.mostStates { out.removeLast(out.count - JSONGuide.mostStates); tooMany = true }; if inCall { note(b) }; states = out; return !out.isEmpty
     }
     /// The reading in which the open text was over before this comma or bracket and only lacks its quote. A bracket that closes one in the text belongs to the text. Where an object can have any names, `, "a": ` can
@@ -133,9 +148,9 @@ struct JSONGuide {
         func kinds(_ n: Node) -> [Node] { switch n { case .either(let all): all.flatMap(kinds); case .named(let r): names[r].map(kinds) ?? []; default: [n] } }
         guard case .value(let n)? = states.first?.stack.last, case let all = kinds(n), all.count == 1, case .object(let members, others: nil) = all[0] else { return nil }
         return members.map { m in
-            var all = kinds(m.value); let lists = all.filter { switch $0 { case .list, .object: true; default: false } }, null = all.filter { if case .literal(let w) = $0 { w == Array("null".utf8) } else { false } }
-            if !null.isEmpty { all.append(.literal(Array("None".utf8))) }                          // the template writes it as Python does
-            return (m.name, m.needed, !lists.isEmpty && all.count == lists.count + 2 * null.count ? JSONGuide(.either(all), names, then: end) : nil)
+            let all = kinds(m.value), lists = all.filter { switch $0 { case .list, .object: true; default: false } }, null = all.filter { $0 == Builder.null }
+            let none = null.isEmpty ? [] : [Node.literals([Array("None".utf8)])]                   // the template writes it as Python does
+            return (m.name, m.needed, !lists.isEmpty && all.count == lists.count + null.count ? JSONGuide(Builder.either(all + none), names, then: end) : nil)
         }
     }
 
@@ -146,6 +161,11 @@ struct JSONGuide {
         func pop() { x.stack.removeLast(); out.append(x) }
         func into(_ then: Frame, _ f: Frame, now: Bool = false) { x.stack[x.stack.count - 1] = then; x.stack.append(f); if now { step(x, b, names, &out) } else { out.append(x) } }
         func space() -> Bool { guard b == 32 || b == 10 || b == 13 || b == 9 else { return false }; if s.space < mostSpace, b == 32 || !s.lacks { x.space = s.space + 1; out.append(x) }; return true }
+        /// Those of the texts that go on with `b` stand together. The first of them can end here: `1` stands before `12`.
+        func word(_ all: [[UInt8]], _ may: Range<Int>, at: Int) {
+            let from = may.start { all[$0][at] >= b }; guard from < may.upperBound, all[from][at] == b else { return }
+            let ends = all[from].count == at + 1, left = (ends ? from + 1 : from)..<(from..<may.upperBound).start { all[$0][at] > b }; if !left.isEmpty { become(.literals(all, left, at: at + 1)) }; if ends { pop() }
+        }
         /// Inside a string: the new state of the escape, -1 at the closing quote, nil if `b` cannot stand here
         func inside(_ e: Int) -> Int? {
             switch e {
@@ -161,15 +181,15 @@ struct JSONGuide {
             case .named(let name): if let m = names[name] { x.stack[x.stack.count - 1] = .value(m); step(x, b, names, &out) }
             case .either(let all): for m in all { var y = x; y.stack[y.stack.count - 1] = .value(m); step(y, b, names, &out) }
             case .any:
-                let m: Node? = switch b { case UInt8(ascii: "{"): .object([], others: .any); case UInt8(ascii: "["): .list(.any, 0...Int.max); case 34: .text; case UInt8(ascii: "t"): .literal(Array("true".utf8)); case UInt8(ascii: "f"): .literal(Array("false".utf8)); case UInt8(ascii: "n"): .literal(Array("null".utf8)); default: .number(whole: false) }
-                x.stack[x.stack.count - 1] = .value(m!); step(x, b, names, &out)
+                let m: Node = switch b { case UInt8(ascii: "{"): .object([], others: .any); case UInt8(ascii: "["): .list(.any, 0...Int.max); case 34: .text; case UInt8(ascii: "t"): Builder.yes; case UInt8(ascii: "f"): Builder.no; case UInt8(ascii: "n"): Builder.null; default: .number(whole: false) }
+                x.stack[x.stack.count - 1] = .value(m); step(x, b, names, &out)
             case .text: if b == 34 { become(.string(escape: 0)) }
-            case .literal(let w): if w[0] == b { if w.count == 1 { pop() } else { become(.literal(w, 1)) } }
+            case .literals(let all): word(all, all.indices, at: 0)
             case .number(let whole): if b == UInt8(ascii: "-") { become(.number(.minus, whole: whole)) } else if b == 48 { become(.number(.zero, whole: whole)) } else if (49...57).contains(b) { become(.number(.whole, whole: whole)) }
             case .list(let item, let r): if b == UInt8(ascii: "[") { become(.list(item, r, count: 0, open: false)) }
             case .object(let m, let others): if b == UInt8(ascii: "{") { become(.object(m, others: others, next: 0, count: 0, open: false)) }
             }
-        case .literal(let w, let i): if w[i] == b { if i + 1 == w.count { pop() } else { become(.literal(w, i + 1)) } }
+        case .literals(let all, let may, let at): word(all, may, at: at)
         case .string(let e): if let n = inside(e) { if n < 0 { pop() } else { become(.string(escape: n)) } }
         case .anyKey(let n, let e): if let m = inside(e) { become(m < 0 ? .colon(n) : .anyKey(n, escape: m)) }
         case .colon(let n): if space() { return }; if b == UInt8(ascii: ":") { become(.value(n)) }
@@ -190,22 +210,32 @@ struct JSONGuide {
             else if open || count == 0, count < r.upperBound { into(.list(item, r, count: count + 1, open: false), .value(item), now: true) }
         case .object(let m, let others, let next, let count, let open):
             if space() { return }
-            let rest = m[next...], must = rest.firstIndex { $0.needed }
+            let must = (next..<m.count).first { m[$0].needed }
             if b == UInt8(ascii: "}") { if !open, must == nil { pop() } }
-            else if b == UInt8(ascii: ",") { if !open, count > 0, !rest.isEmpty || others != nil { become(.object(m, others: others, next: next, count: count, open: true)) } }
+            else if b == UInt8(ascii: ",") { if !open, count > 0, next < m.count || others != nil { become(.object(m, others: others, next: next, count: count, open: true)) } }
             else if b == 34, open || count == 0 {                     // the members up to the next one that is needed
-                x.lacks = false; let may = rest.indices.filter { $0 <= must ?? .max }.map { ($0, m[$0].key) }
+                x.lacks = false; let may = Array(next..<(must.map { $0 + 1 } ?? m.count))
                 if !may.isEmpty { var y = x; y.stack[y.stack.count - 1] = .key(may, at: 1, m, others: others, count: count); out.append(y) }
                 if must == nil, let others { into(.object(m, others: others, next: m.count, count: count + 1, open: false), .anyKey(others, escape: 0)) }
             }
         case .key(let may, let at, let m, let others, let count):
-            let left = may.filter { $0.1[at] == b }; guard !left.isEmpty else { return }
-            if let (i, _) = left.first(where: { $0.1.count == at + 1 }) { into(.object(m, others: others, next: i + 1, count: count + 1, open: false), .colon(m[i].value)) } else { become(.key(left, at: at + 1, m, others: others, count: count)) }
+            let left = may.filter { m[$0].key[at] == b }; guard !left.isEmpty else { return }
+            if let i = left.first(where: { m[$0].key.count == at + 1 }) { into(.object(m, others: others, next: i + 1, count: count + 1, open: false), .colon(m[i].value)) } else { become(.key(left, at: at + 1, m, others: others, count: count)) }
         }
     }
 
     private struct Builder {
-        let root: JSON; var names: [String: Node] = [:]
+        let root: JSON; var names: [String: Node] = [:], choices: [Node] = [], places = 0
+        static let yes = literals([true]), no = literals([false]), null = literals([nil])
+        static func literals(_ all: [JSON]) -> Node { literals(all.map { Array($0.compact.utf8) }) }
+        private static func literals(_ all: [[UInt8]]) -> Node { .literals(Set(all).sorted { $0.lexicographicallyPrecedes($1) }) }
+        /// One of several. All that are literals are followed as one.
+        static func either(_ all: [Node]) -> Node {
+            var words: [[UInt8]] = [], others: [Node] = []; for n in all { if case .literals(let w) = n { words += w } else { others.append(n) } }
+            if !words.isEmpty { others.append(literals(words)) }; return others.count == 1 ? others[0] : .either(others)
+        }
+        /// Whether all members of an `anyOf` can be followed. If they begin with different signs, only those with the same one count.
+        func checkChoices() throws { for n in choices { for b in "{[\"".utf8 { var g = JSONGuide(n, names); _ = g.next(b); if g.tooMany { throw JSONGuide.lost } } } }
         /// A definition that leads back to itself without a list or an object in between could never be fulfilled.
         func checkCircles() throws {
             func visit(_ n: Node, _ path: Set<String>) throws {
@@ -229,26 +259,31 @@ struct JSONGuide {
                 }
                 return .named(r)
             }
-            if let c = s["const"] { return .literal(Array(c.compact.utf8)) }
-            if let e = s["enum"]?.array { guard !e.isEmpty else { throw DoryError.text("an empty enum in the schema") }; return .either(e.map { .literal(Array($0.compact.utf8)) }) }
-            for k in ["anyOf", "oneOf"] { if let a = s[k]?.array { guard !a.isEmpty else { throw DoryError.text("an empty \(k) in the schema") }; return .either(try a.map { try node($0) }) } }
+            if let c = s["const"] { return Builder.literals([c]) }
+            if let e = s["enum"]?.array { guard !e.isEmpty else { throw DoryError.text("an empty enum in the schema") }; return Builder.literals(e) }
+            for k in ["anyOf", "oneOf"] { if let a = s[k]?.array { guard !a.isEmpty else { throw DoryError.text("an empty \(k) in the schema") }; let n = Builder.either(try a.map { try node($0) }); choices.append(n); return n } }
             if let a = s["allOf"]?.array { guard a.count == 1 else { throw DoryError.text("allOf with several schemas is not supported") }; return try node(a[0]) }
-            if let kinds = s["type"]?.array { return .either(try kinds.map { k in try node(.object(members.map { $0.key == "type" ? .init("type", k) : $0 })) }) }
+            if let kinds = s["type"]?.array { return Builder.either(try kinds.map { k in try node(.object(members.map { $0.key == "type" ? .init("type", k) : $0 })) }) }
             switch s["type"]?.string ?? (s["properties"] != nil ? "object" : s["items"] != nil ? "array" : "any") {
             case "string": return .text
             case "number": return .number(whole: false)
             case "integer": return .number(whole: true)
-            case "boolean": return .either([.literal(Array("true".utf8)), .literal(Array("false".utf8))])
-            case "null": return .literal(Array("null".utf8))
+            case "boolean": return Builder.literals([true, false])
+            case "null": return Builder.null
             case "array": let low = max(0, s["minItems"]?.int ?? 0); return .list(try s["items"].map { try node($0) } ?? .any, low...max(low, s["maxItems"]?.int ?? .max))
             case "object":
-                let needed = Set((s["required"]?.array ?? []).compactMap(\.string)), m = try (s["properties"]?.object ?? []).map { Node.Member(name: $0.key, key: Array(JSON.string($0.key).compact.utf8), value: try node($0.value), needed: needed.contains($0.key)) }
+                let needed = Set((s["required"]?.array ?? []).compactMap(\.string)), m = try (s["properties"]?.object ?? []).map { places += 1; return Node.Member(id: places, name: $0.key, key: Array(JSON.string($0.key).compact.utf8), value: try node($0.value), needed: needed.contains($0.key)) }
                 let more = s["additionalProperties"]; return .object(m, others: try more == .bool(false) ? nil : more?.object != nil ? node(more!) : m.isEmpty || more == .bool(true) ? .any : nil)
             case "any": return .any
             case let t: throw DoryError.text("the schema has the unknown type '\(t)'")
             }
         }
     }
+}
+
+private extension Range<Int> {
+    /// Where something begins to be true that stays true from there on: the end if it never is
+    func start(where isTrue: (Int) -> Bool) -> Int { var a = lowerBound, b = upperBound; while a < b { let m = (a + b) / 2; if isTrue(m) { b = m } else { a = m + 1 } }; return a }
 }
 
 /// Follows a function call byte by byte, in the form that the model learned:
@@ -314,7 +349,7 @@ struct CallGuide {
         guard let tool, var g = parameters(of: tool)?.first(where: { $0.name == key })?.value else { return nil }; let b = Array(value.utf8); return (b + close).allSatisfy { g.next($0) } ? g.repaired(b) : nil
     }
     /// Nil if the tool is left alone
-    private static func parameters(of t: Tool) -> [Parameter]? { guard let s = t.parameters, !saysMore(s) else { return nil }; return (try? JSONGuide(.schema(s)))?.parameters(then: close) }
+    private static func parameters(of t: Tool) -> [Parameter]? { guard let s = t.parameters, !saysMore(s) else { return nil }; return (try? JSONGuide(.schema(s), whole: false))?.parameters(then: close) }
 
     private mutating func next(_ b: UInt8) -> Bool {
         switch place {
@@ -355,6 +390,8 @@ struct Guide {
         if must != .free { call = CallGuide(tools); call!.add(Array("\n\(must.start)".utf8)) }
     }
     var active: Bool { call.map { !$0.isFree } ?? (place == .inside) }
+    /// Whether it can no longer say what the schema allows. The answer must not go on then: it would look right without being so.
+    var isLost: Bool { json?.tooMany ?? false }
     /// Whether a text in the JSON of a call is open. Almost any word can go on with it, so a word that does not fit must not simply give way to the next best one: that would put something into the text
     /// that the model did not mean. After the last member of an object, it often wants `",` instead of `"}` and is almost certain of it. The next best word is a bracket inside the text.
     var inText: Bool { call?.inText ?? false }

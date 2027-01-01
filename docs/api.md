@@ -98,6 +98,10 @@ Enforced while the model writes: `type` (also several), `properties`, `required`
 **Not enforced**, and not reported either: limits on values such as `pattern`, `format`, `minimum`, `maxLength` or `uniqueItems`, and `prefixItems`. Check these yourself. A schema that cannot be followed at all (a reference to another file, `allOf` with several members, a definition that contains itself without end) is
 refused with status 400. Where an object names its `properties` and says nothing about `additionalProperties`, only the named ones are written. An answer that reaches `max_tokens` may stop in the middle of the JSON.
 
+An `enum` can have any number of words, and an `anyOf` or `oneOf` any number of constants. Everything else in it, such as objects, lists and what is behind a `$ref`, is followed one by one, up to 256 that begin with the same sign. A schema with more is refused with status 400, too. Choices
+within choices multiply until something tells them apart: 20 kinds of objects that all begin with one of 20 other objects make 400. That shows only while the model writes, so the answer then ends with an error, not with JSON that only looks right. It helps if every kind of object begins with
+the member that names it, such as `"kind": {"const": "circle"}`.
+
 ## The form of tool calls
 
 A complete call has the form that the tool asks for, because words that would break it are ruled out while the model writes:
@@ -109,8 +113,8 @@ This goes for all three APIs, for calls that `tool_choice` asks for and for thos
 
 - All other values are plain text, and the model is free in what it writes there. If the schema asks for a number, `true` or one of several words and the model writes something else, the program gets a string.
 - Some tools are left alone: those that also take parameters they do not name (`additionalProperties` is `true` or a schema, or there are no `properties`), and those whose schema cannot be followed, offers a choice between several objects, or says more than is enforced
-  (`patternProperties`, `prefixItems` next to `items`, or one of `anyOf`, `oneOf`, `allOf` and `$ref` next to `properties`). Such a schema is no error here, as it is for the form of an answer. Where a list or an object can go on in more than 64 ways, for example with one of
-  100 allowed words, the rest of the call is left alone.
+  (`patternProperties`, `prefixItems` next to `items`, or one of `anyOf`, `oneOf`, `allOf` and `$ref` next to `properties`). Such a schema is no error here, as it is for the form of an answer. Where a list or an object can go on in more than 256 ways, for example with one of
+  300 kinds of objects, the rest of the call is left alone. Any number of allowed words is fine.
 - If a plain text contains `<parameter` itself, the rest of the call is left alone, because nobody can tell then where the text ends.
 - Now and then, the model ends a list or an object too early. If only the brackets at the end are missing, the server puts them in. But sometimes nobody can tell which brackets belong to the last text: because the model stops inside of it, because it ends with one of the
   missing brackets, or because it lacks its quote and the last brackets are there twice. A refused call is better than a wrong text in a file, so the value then arrives as a string, which the program can refuse, and nothing is guaranteed for the rest of the call.

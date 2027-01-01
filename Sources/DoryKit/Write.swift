@@ -46,7 +46,7 @@ extension Dory {
         var token = picker.pick(try read(text: Array(prompt[seen...])).baseAddress!, at: text.count).token; picker.wrote(token); text.append(token)
         a.loops = self.loops; a.promptTokens = prompt.count; a.promptSeconds = Date().timeIntervalSince(start); let begin = Date(), draft = guess && (draft ?? Dory.draftLoops.contains(self.loops))
         var guesser = Guesser(text, cost: Dory.callTime), go = each(token), interruption = interruption
-        while go, !Dory.ends.contains(token), text.count - prompt.count < limit {
+        while go, !picker.isLost, !Dory.ends.contains(token), text.count - prompt.count < limit {
             if let i = interruption, text.count - prompt.count >= i.after {
                 interruption = nil
                 if i.belongs(in: text[prompt.count...], room: limit - (text.count - prompt.count)) {
@@ -71,7 +71,7 @@ extension Dory {
                     }
                 }
                 picker.wrote(token); text.append(token); go = each(token)
-                if kept || !go || Dory.ends.contains(token) || text.count - prompt.count >= limit || right == g.count || token != g[right] { break }
+                if kept || !go || picker.isLost || Dory.ends.contains(token) || text.count - prompt.count >= limit || right == g.count || token != g[right] { break }
                 right += 1
             }
             if !kept { keep(1 + right) }; let wrote = Array(text[(text.count - 1 - right)...])
@@ -81,6 +81,7 @@ extension Dory {
             case .draft: a.calls.draft += 1; a.right.draft += right; guesser.other(wrote)
             }
         }
+        if go, picker.isLost { throw JSONGuide.lost }
         a.tokens = Array(text[prompt.count...]); a.seconds = Date().timeIntervalSince(begin); return a
     }
 }

@@ -19,6 +19,9 @@
 - When the limit for reasoning strikes in the middle of a tool call, the call stays as the model writes it. Before, `dory` wrote "I have thought about this for long enough, so I will answer now." into it, and an agent could write a file with that sentence in it. This
   needs a call that the model begins before it has ended its reasoning, and that was only seen when it was provoked: in the first 1,100 tokens of 50 answers to requests like those of pi, Codex and Claude Code, the model never did it by itself. Such a call now ends the
   reasoning, and what follows it counts as the answer.
+- An answer in a JSON format can use every word of an `enum`. Before, only the first 64 could be written: with a list of 249 countries, the model had to put another country in place of any of the other 185, the answer looked right, and nothing reported it. The same
+  happened to the members of an `anyOf` or `oneOf` after the 64th. Now there is no limit for constants, and up to 256 kinds of objects and as many of lists are followed. A schema with more is refused with status 400, and an answer in which choices within choices
+  multiply to more than that ends with an error. [What is enforced](docs/api.md#json-schema).
 
 ## 0.3.0 (2026-12-31)
 

@@ -24,6 +24,7 @@ struct Picker {
     init(_ s: Sampling, _ g: Guide? = nil) { sampling = s; guide = g; adjusts = s.presencePenalty != 0 || s.frequencyPenalty != 0 || s.repeatPenalty != 1 || !s.bias.isEmpty }
     /// The answer now contains this token too.
     mutating func wrote(_ token: Int) { if adjusts { written[token, default: 0] += 1 }; guide?.wrote(token) }
+    var isLost: Bool { guide?.isLost ?? false }
 
     /// Picks the token for this position of the text, and says how likely it was. The random draw depends only on the seed, the position and
     /// the token. So a draft mostly picks the token that the full model picks, and guessing changes the text of a seed only from where
