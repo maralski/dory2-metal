@@ -88,6 +88,33 @@ private func readAtOnce(_ raw: String, _ tools: [Tool]) -> ToolCall? {
         #expect(Self.read(["<function=f>\n<parameter=code>\nline 1\n  line </parameter> 2\n\n</parameter>\n</function>"], []).call?.arguments["code"]?.string == "line 1\n  line </parameter> 2\n")
         #expect(Self.read(["<function=now>\n</function>"], []).call?.arguments == [:]); #expect(Self.read(["no call"], []).call == nil)
     }
+    private func check(_ cases: [(schema: JSON, values: [(String, JSON)])]) { for c in cases { for (text, value) in c.values { #expect(OutputParser.value(text, c.schema) == value, "\(text) in \(c.schema.compact)") } } }
+    /// An `enum` or a `const` says what its values are, even if no `type` stands next to it. The model writes them as JSON or as Python does.
+    @Test func readsListedValuesAsWhatTheyAre() {
+        check([
+            (["enum": ["a", "b", nil]], [("null", .null), ("None", .null), ("a", "a"), ("c", "c")]), (["anyOf": [["enum": ["a", "b"]], ["const": nil]]], [("null", .null), ("None", .null), ("b", "b")]), (["enum": [nil]], [("None", .null)]), (["anyOf": [["properties": ["a": [:]]], ["const": nil]]], [("None", .null)]),
+            (["const": 5], [("5", 5), ("five", "five")]), (["const": true], [("True", true), ("true", true)]), (["const": ["a": 1]], [(#"{"a": 1}"#, ["a": 1])]), (["const": "a"], [("a", "a")]), (["oneOf": [["const": 1], ["const": 2]]], [("2", 2)]),
+            (["enum": [[1, 2], "all"]], [("[1,2]", [1, 2]), ("[1, 2]", [1, 2]), ("all", "all")]), (["enum": [["a": 1], "all"]], [(#"{"a": 1}"#, ["a": 1]), ("all", "all")]),
+        ])
+    }
+    /// What a schema allows as a text stays one. Only if it lists another value that is written just like the text, that one counts: nobody can tell which of the two the model meant, and both are allowed.
+    @Test func aTextThatIsAllowedStaysOne() {
+        check([
+            (["enum": ["5", 5]], [("5", 5)]), (["enum": ["5", 6]], [("5", "5"), ("6", 6)]), (["enum": ["null", "a"]], [("null", "null"), ("None", "None")]), (["enum": ["null", nil]], [("null", .null)]),
+            (["enum": ["none", "auto", nil]], [("none", "none"), ("None", .null), ("null", .null)]), (["anyOf": [["enum": ["none", "auto"]], ["const": nil]]], [("none", "none"), ("None", .null)]), (["enum": ["true", false]], [("true", "true"), ("False", false)]),
+            (["const": "[]"], [("[]", "[]")]), (["enum": ["{}", [1]]], [("{}", "{}"), ("[1]", [1])]),
+            (["anyOf": [["type": "string"], ["const": 0]]], [("0", 0), ("12", "12")]), (["anyOf": [["type": "string"], ["const": false]]], [("False", false), ("True", "True")]), (["anyOf": [["type": "string"], ["const": nil]]], [("None", .null), ("null", .null), ("[1]", "[1]")]),
+        ])
+    }
+    /// A `type` next to the list decides, and a part that says neither a kind nor values can still be a list or an object.
+    @Test func whatElseTheSchemaSaysCountsAsBefore() {
+        check([
+            (["type": ["string", "null"], "enum": ["a", nil]], [("None", .null), ("a", "a"), ("5", "5")]), (["type": "string", "enum": ["5", 5, nil]], [("5", "5"), ("null", "null")]), (["type": "integer", "enum": [5, 6]], [("5", 5), ("7", 7), ("five", "five")]),
+            (["type": "string", "const": "5"], [("5", "5")]), (["type": "string", "oneOf": [["const": "5"], ["const": 5]]], [("5", "5")]), (["anyOf": [["type": "integer"], ["enum": ["5", "auto"]]]], [("5", 5), ("auto", "auto")]),
+            (["anyOf": [["const": "all"], ["items": ["type": "string"]]]], [(#"["a"]"#, ["a"]), ("all", "all")]), (["anyOf": [["properties": ["a": [:]]], ["const": nil]]], [(#"{"a": 1}"#, ["a": 1])]), (["anyOf": [["$ref": "#/$defs/x"], ["const": "all"]]], [("[1]", [1]), ("all", "all")]),
+            (["enum": ["a", "b"]], [("[1]", "[1]"), ("null", "null"), ("5", "5")]), (["enum": [1, 2]], [("3", 3)]), ([:], [("[1]", [1]), ("5", "5"), ("null", "null")]),
+        ])
+    }
 
     // MARK: calls while they are being written
 
@@ -108,7 +135,8 @@ private func readAtOnce(_ raw: String, _ tools: [Tool]) -> ToolCall? {
         }
         return x
     }
-    private static let write = Tool(name: "write", parameters: ["type": "object", "properties": ["path": ["type": "string"], "content": ["type": "string"], "mode": ["type": "integer"], "tags": ["type": "array"], "note": ["anyOf": [["type": "string"], ["type": "null"]]], "any": ["description": "?"]]])
+    private static let write = Tool(name: "write", parameters: ["type": "object", "properties": ["path": ["type": "string"], "content": ["type": "string"], "mode": ["type": "integer"], "tags": ["type": "array"], "note": ["anyOf": [["type": "string"], ["type": "null"]]], "any": ["description": "?"],
+        "level": ["enum": ["none", "low", nil]], "port": ["const": 5], "lines": ["enum": [[1, 2], "all"]], "title": ["anyOf": [["type": "string"], ["const": nil]]]]])
 
     /// Text comes as it is written. What could still turn out to be the end of it waits, and so do numbers, until they are complete.
     @Test func givesOutACallWhileItIsWritten() {
@@ -120,7 +148,8 @@ private func readAtOnce(_ raw: String, _ tools: [Tool]) -> ToolCall? {
         var r = CallReader([Self.write]); guard case .calling(_, "write")? = r.add("<function=write>\n").first else { Issue.record("not announced as soon as the name is there"); return }
     }
     /// Where the schema allows several kinds of values, or none is named, a text comes as soon as it can be nothing else.
-    @Test(arguments: [("path", "4", "4"), ("note", "Non", ""), ("note", "Nons", "Nons"), ("any", " {\"a\"", ""), ("any", "a {", "a {"), ("mode", "-1.5e3", ""), ("mode", "12 h", "12 h"), ("tags", "[\"a\", ", ""), ("tags", "a, b", "a, b"), ("else", "{", "{")])
+    @Test(arguments: [("path", "4", "4"), ("note", "Non", ""), ("note", "Nons", "Nons"), ("any", " {\"a\"", ""), ("any", "a {", "a {"), ("mode", "-1.5e3", ""), ("mode", "12 h", "12 h"), ("tags", "[\"a\", ", ""), ("tags", "a, b", "a, b"), ("else", "{", "{"),
+                      ("level", "no", ""), ("level", "lo", "lo"), ("port", "5", ""), ("port", "5x", "5x"), ("lines", "[1, ", ""), ("lines", "al", "al"), ("title", "Nul", ""), ("title", "[1", "[1")])
     func waitsOnlyAsLongAsItHasTo(_ x: (key: String, begun: String, out: String)) {
         let json = Self.read(["<function=write>\n<parameter=\(x.key)>\n\(x.begun)."], [Self.write]).json[0]; #expect(json == "{\"\(x.key)\":" + (x.out.isEmpty ? "" : "\"" + x.out))
     }
@@ -135,6 +164,10 @@ private func readAtOnce(_ raw: String, _ tools: [Tool]) -> ToolCall? {
         "<function= write >\n</function>", "<function=now>\nno parameters\n</function> really", "<function=other>\n<parameter= a b >\n1\n</parameter>\n</function>", "<function=write><parameter=path>a<parameter=content>b</parameter>\n</function>",
         "<function=write>\n<parameter=path>\na.txt\n</parameter>\n<parameter=content>\nbreaks off in the midd", "<function=write>\n<parameter=content>\nor in a mark\n</param", "<function=write>\n<parameter=content>\nor in a name\n</parameter>\n<parameter=pa",
         "<function=write>\n<parameter=content>\nx\n</parameter>\n</function>\n<parameter=path>\na\n</parameter>", "<function=write>\n<parameter=content>\u{301}x>\n</parameter>\u{301}\n\u{600}</parameter>\n</function>\u{301}y</function>",
+        // values that an `enum` or a `const` lists, others that begin like them, and an end in the middle of one
+        "<function=write>\n<parameter=level>\nNone\n</parameter>\n<parameter=port>\n5\n</parameter>\n<parameter=lines>\n[1, 2]\n</parameter>\n<parameter=title>\nnull\n</parameter>\n</function>",
+        "<function=write>\n<parameter=level>\nnone\n</parameter>\n<parameter=port>\n5x\n</parameter>\n<parameter=lines>\n[1, 2\n</parameter>\n<parameter=title>\n[1]\n</parameter>\n</function>",
+        "<function=write>\n<parameter=level>\nNons\n</parameter>\n<parameter=port>\n\n</parameter>\n<parameter=lines>\nall\n</parameter>\n<parameter=title>\nnone\n</parameter>\n</function>", "<function=write>\n<parameter=level>\nnul",
     ]) func piecesOfACallMakeTheWhole(_ raw: String) throws {
         let whole = try #require(readAtOnce(raw, [Self.write])), all = Array(raw.unicodeScalars); func text(_ s: some Sequence<Unicode.Scalar>) -> String { var t = ""; t.unicodeScalars.append(contentsOf: s); return t }
         for parts in [all.map { text([$0]) }] + all.indices.map({ [text(all[..<$0]), text(all[$0...])] }) {
@@ -148,8 +181,8 @@ private func readAtOnce(_ raw: String, _ tools: [Tool]) -> ToolCall? {
     }
     @Test func piecesOfARandomCallMakeTheWhole() throws {
         var random = SystemRandomNumberGenerator()
-        let parts = ["<function=write>\n", "</function>", "\n</function>\n", "\n<parameter=path>\n", "\n<parameter=content>\n", "\n<parameter=mode>\n", "\n<parameter=tags>\n", "\n<parameter=note>\n", "\n<parameter=any>\n", "\n<parameter=", "</parameter>", "\n</parameter>", "\n</parameter>\n",
-                     "<", "</", "</para", "meter>", ">", "=", "\n", "\n\n", "\r", "\r\n", " ", "a", "\"", "\\", "é", "\u{301}", "👍", "🏽", "\u{200D}", "🇩🇪", "\u{0}", "null", "Non", "true", "1", "-", ".5", "{", "}", "[", "]", ","]
+        let parts = ["<function=write>\n", "</function>", "\n</function>\n", "\n<parameter=path>\n", "\n<parameter=content>\n", "\n<parameter=mode>\n", "\n<parameter=tags>\n", "\n<parameter=note>\n", "\n<parameter=any>\n", "\n<parameter=level>\n", "\n<parameter=port>\n", "\n<parameter=lines>\n", "\n<parameter=title>\n", "\n<parameter=", "</parameter>", "\n</parameter>", "\n</parameter>\n",
+                     "<", "</", "</para", "meter>", ">", "=", "\n", "\n\n", "\r", "\r\n", " ", "a", "\"", "\\", "é", "\u{301}", "👍", "🏽", "\u{200D}", "🇩🇪", "\u{0}", "null", "Non", "None", "none", "true", "1", "5", "-", ".5", "{", "}", "[", "]", "[1, 2]", "all", ","]
         for _ in 0..<2000 {
             let raw = (Bool.random(using: &random) ? "<function=write>\n" : "") + (0..<Int.random(in: 0...12, using: &random)).map { _ in parts.randomElement(using: &random)! }.joined() + (Bool.random(using: &random) ? "\n</parameter>\n</function>\n" : "")
             var cut: [String] = []; for c in raw.unicodeScalars { if cut.isEmpty || Int.random(in: 0..<4, using: &random) == 0 { cut.append("") }; cut[cut.count - 1].unicodeScalars.append(c) }
@@ -375,12 +408,14 @@ extension Picker {
     /// Definitions elsewhere in the schema, values that may be null, and those that may be text or a word as well
     @Test func knowsWhichValuesAreJSON() {
         let t = Tool(name: "find", parameters: ["type": "object", "$defs": ["Filter": ["type": "object", "properties": ["key": ["type": "string"], "in": ["type": "array", "items": ["type": "integer"], "minItems": 1]], "required": ["key"]]],
-            "properties": ["one": ["$ref": "#/$defs/Filter"], "some": ["anyOf": [["type": "array", "items": ["$ref": "#/$defs/Filter"]], ["type": "null"]]], "maybe": ["anyOf": [["$ref": "#/$defs/Filter"], ["type": "null"]]], "either": ["type": ["string", "array"]], "word": ["anyOf": [["type": "array"], ["enum": ["all", nil]]]], "any": ["description": "x"]]])
+            "properties": ["one": ["$ref": "#/$defs/Filter"], "some": ["anyOf": [["type": "array", "items": ["$ref": "#/$defs/Filter"]], ["type": "null"]]], "maybe": ["anyOf": [["$ref": "#/$defs/Filter"], ["type": "null"]]], "either": ["type": ["string", "array"]], "word": ["anyOf": [["type": "array"], ["enum": ["all", nil]]]], "any": ["description": "x"],
+                           "list": ["anyOf": [["type": "array", "items": ["type": "integer"]], ["const": nil]]], "bare": ["anyOf": [["items": ["type": "integer"]], ["enum": [nil]]]]]])
         /// The value as the program gets it, or nil if the guide does not let it through
         func value(_ name: String, _ v: String) -> JSON? { let c = call("find", (name, v)); guard follow(c, [t]) == (c, true) else { return nil }; return OutputParser.value(v, t.parameters?["properties"]?[name]) }
         for name in ["one", "maybe"] { #expect(value(name, #"{"key": "a", "in": [1, 2]}"#) == ["key": "a", "in": [1, 2]]); for wrong in [#"{"in": [1]}"#, #"{"key": "a", "in": []}"#, "a"] { #expect(value(name, wrong) == nil) } }
         #expect(value("some", #"[{"key": "a"}]"#) == [["key": "a"]]); #expect(value("some", "None") == JSON.null); #expect(value("maybe", "null") == JSON.null); #expect(value("one", "null") == nil)
-        for name in ["either", "word", "any"] { #expect(value(name, "[1") == "[1"); #expect(value(name, "[1]") == [1]) }
+        for name in ["either", "word", "any"] { #expect(value(name, "[1") == "[1"); #expect(value(name, "[1]") == [1]) }; #expect(value("word", "None") == JSON.null)
+        for name in ["list", "bare"] { #expect(value(name, "[1, 2]") == [1, 2]); for none in ["null", "None"] { #expect(value(name, none) == JSON.null) }; for wrong in ["[1", "[\"a\"]", "all"] { #expect(value(name, wrong) == nil) } }
     }
     /// `n` kinds of objects that begin alike. Only the last member tells them apart.
     private static func kinds(_ n: Int, _ first: JSON = ["type": "string"]) -> JSON {

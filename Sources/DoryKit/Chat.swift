@@ -79,7 +79,7 @@ public struct Prompt: Sendable, Equatable {
     private mutating func text(_ s: String) { if s.isEmpty { return }; if case .text(let a)? = parts.last { parts[parts.count - 1] = .text(a + s) } else { parts.append(.text(s)) } }
 
     /// A value as the template writes it: lists and objects as JSON, the others as Python prints them.
-    private static func plain(_ v: JSON) -> String {
+    fileprivate static func plain(_ v: JSON) -> String {
         switch v { case .string(let s): return s; case .bool(let b): return b ? "True" : "False"; case .null: return "None"; case .number(let n): return JSON.python(n); case .array, .object: return v.spaced }
     }
     private static func others(_ m: [JSON.Member], except known: Set<String>) -> String { m.filter { !known.contains($0.key) }.map { "\n<\($0.key)>\(plain($0.value))</\($0.key)>" }.joined() }
@@ -158,11 +158,11 @@ struct OutputParser {
 
     /// Turns text into the kind of value the schema asks for. Text that does not fit stays text. `repair` is asked about JSON that is broken.
     static func value(_ s: String, _ schema: JSON?, repair: (String) -> String? = { _ in nil }) -> JSON {
-        let k = kinds(schema), t = s.trimmingCharacters(in: .whitespacesAndNewlines), low = t.lowercased()
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines), low = t.lowercased(), k = kinds(schema, of: t)
         if k.contains("null"), ["null", "none"].contains(low) { return .null }
         if k.contains("boolean"), ["true", "false"].contains(low) { return .bool(low == "true") }
         if k.contains("integer") || k.contains("number"), let v = try? JSON(parsing: t), case .number = v { return v }
-        if k.contains("object") || k.contains("array") || (k.isEmpty && schema != nil && (t.hasPrefix("{") || t.hasPrefix("["))), let v = (try? JSON(parsing: t)) ?? repair(s).flatMap({ try? JSON(parsing: $0) }) { switch v { case .object, .array: return v; default: break } }
+        if k.contains("object") || k.contains("array"), t.hasPrefix("{") || t.hasPrefix("["), let v = (try? JSON(parsing: t)) ?? repair(s).flatMap({ try? JSON(parsing: $0) }) { return v }
         return .string(s)
     }
     /// Whether a value that begins like this stays text, whatever follows. Otherwise it has to be complete before `value` can tell what it is.
@@ -172,17 +172,28 @@ struct OutputParser {
         if k.contains("null"), begins(["null", "none"]) { return false }
         if k.contains("boolean"), begins(["true", "false"]) { return false }
         if k.contains("integer") || k.contains("number"), t.allSatisfy({ "+-.0123456789eE".contains($0) }) { return false }
-        if k.contains("object") || k.contains("array") || (k.isEmpty && schema != nil), t.isEmpty || t.hasPrefix("{") || t.hasPrefix("[") { return false }
+        if k.contains("object") || k.contains("array"), t.isEmpty || t.hasPrefix("{") || t.hasPrefix("[") { return false }
         return true
     }
-    /// The kinds of values that a schema allows, as far as it says
-    private static func kinds(_ x: JSON?) -> Set<String> {
-        guard let x else { return [] }; var k: Set<String> = []
-        if let t = x["type"] { if let one = t.string { k.insert(one) }; for one in t.array ?? [] { if let s = one.string { k.insert(s) } } }
-        for n in ["anyOf", "oneOf", "allOf"] { for y in x[n]?.array ?? [] { k.formUnion(kinds(y)) } }
-        if x["$ref"] != nil { k.formUnion(["object", "array"]) }                                       // what it refers to is not known here; mostly an object
-        if k.isEmpty { for e in x["enum"]?.array ?? [] { switch e { case .string: k.insert("string"); case .number: k.insert("number"); case .bool: k.insert("boolean"); default: break } } }
+    /// The kinds of values that a schema allows, as far as it says: by a `type`, or without one by the values that an `enum` or a `const` lists. If no kind is named and some part lists no values either, a list or an
+    /// object is possible, too.
+    ///
+    /// `t` is the text that is to become a value. If the schema allows `t` as text, because it lists it or takes any text, a listed value of another kind counts only if it is written just like `t`. So `5` is the number in
+    /// `["5", 5]` and text in `["5", 6]`. `none` is text in `["none", null]`, and `None` is null there. Next to `{"type": "string"}`, `{"const": 0}` makes a number of `0`, but not of `12`.
+    private static func kinds(_ x: JSON?, of t: String? = nil) -> Set<String> {
+        let a = allowed(x); var k = a.kinds, listed = a.listed
+        if let t, k.contains("string") || listed.contains(.string(t)) { listed = listed.filter { $0.compact == t || Prompt.plain($0) == t } } else if k.isEmpty, a.isOpen { k = ["object", "array"] }
+        for v in listed { switch v { case .null: k.insert("null"); case .bool: k.insert("boolean"); case .number: k.insert("number"); case .string: k.insert("string"); case .array: k.insert("array"); case .object: k.insert("object") } }
         return k
+    }
+    /// The kinds that a schema names, the values that it lists, unless a `type` next to them or above already says what they are, and whether some part of it says neither
+    private static func allowed(_ x: JSON?) -> (kinds: Set<String>, listed: [JSON], isOpen: Bool) {
+        guard let x else { return ([], [], false) }; var k: Set<String> = [], listed: [JSON] = [], isOpen = false
+        for n in ["anyOf", "oneOf", "allOf"] { for y in x[n]?.array ?? [] { let a = allowed(y); k.formUnion(a.kinds); listed += a.listed; isOpen = isOpen || a.isOpen } }
+        if let t = x["type"] { if let one = t.string { k.insert(one) }; for one in t.array ?? [] { if let s = one.string { k.insert(s) } }; listed = [] }
+        if x["$ref"] != nil { k.formUnion(["object", "array"]) }                                       // what it refers to is not known here; mostly an object
+        if k.isEmpty { listed += x["const"].map { [$0] } ?? x["enum"]?.array ?? [] }
+        return (k, listed, isOpen || k.isEmpty && listed.isEmpty)
     }
 }
 

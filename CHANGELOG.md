@@ -16,6 +16,8 @@
   not in the file or two edits overlapped (5 of 126 before). Without a call, answers take as long as before; a call with a long list can take a little longer with 4 loops. [What is guaranteed, and what is not](docs/api.md#the-form-of-tool-calls).
 - In the lists and objects of a call, the server puts in most of what the model forgets: the backslash before a quote inside a text, the quote that ends a text, and the last brackets.
 - A list or an object that the tool's schema describes with a `$ref` next to `null`, as pydantic does for optional models, reaches the program as such. Before, it came as a string.
+- Values that the tool's schema lists without a `type` reach the program as what they are. Before, null came as the string `"None"` with `{"enum": ["a", "b", null]}`, which is what pydantic writes for `Literal["a", "b", None]`, 5 came as `"5"` with
+  `{"const": 5}`, and `[1, 2]` came as a string with `{"enum": [[1, 2], "all"]}`. What the schema allows as a string stays one: `none` is still the word in `["none", "auto", null]`. Nothing changes where a `type` stands next to the `enum` or `const`.
 - When the limit for reasoning strikes in the middle of a tool call, the call stays as the model writes it. Before, `dory` wrote "I have thought about this for long enough, so I will answer now." into it, and an agent could write a file with that sentence in it. This
   needs a call that the model begins before it has ended its reasoning, and that was only seen when it was provoked: in the first 1,100 tokens of 50 answers to requests like those of pi, Codex and Claude Code, the model never did it by itself. Such a call now ends the
   reasoning, and what follows it counts as the answer.
