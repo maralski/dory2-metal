@@ -156,13 +156,13 @@ struct OutputParser {
         }
     }
 
-    /// Turns text into the kind of value the schema asks for. Text that does not fit stays text. `repair` is asked about JSON that is broken.
+    /// Turns text into the kind of value the schema asks for. Text that does not fit stays text. `repair` is asked about lists and objects: whether something is missing in their JSON, or spelled in another way than the schema has it.
     static func value(_ s: String, _ schema: JSON?, repair: (String) -> String? = { _ in nil }) -> JSON {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines), low = t.lowercased(), k = kinds(schema, of: t)
         if k.contains("null"), ["null", "none"].contains(low) { return .null }
         if k.contains("boolean"), ["true", "false"].contains(low) { return .bool(low == "true") }
         if k.contains("integer") || k.contains("number"), let v = try? JSON(parsing: t), case .number = v { return v }
-        if k.contains("object") || k.contains("array"), t.hasPrefix("{") || t.hasPrefix("["), let v = (try? JSON(parsing: t)) ?? repair(s).flatMap({ try? JSON(parsing: $0) }) { return v }
+        if k.contains("object") || k.contains("array"), t.hasPrefix("{") || t.hasPrefix("["), let v = repair(s).flatMap({ try? JSON(parsing: $0) }) ?? (try? JSON(parsing: t)) { return v }
         return .string(s)
     }
     /// Whether a value that begins like this stays text, whatever follows. Otherwise it has to be complete before `value` can tell what it is.

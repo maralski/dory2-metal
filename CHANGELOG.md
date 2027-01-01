@@ -15,6 +15,11 @@
   34 files were right in the end, 25 before, after 220 turns instead of 375. In 78 single requests for two changes to public code, 39 answers were right, 17 before. The content can still be wrong: pi refused 14 of the 68 edits because the text to replace was
   not in the file or two edits overlapped (5 of 126 before). Without a call, answers take as long as before; a call with a long list can take a little longer with 4 loops. [What is guaranteed, and what is not](docs/api.md#the-form-of-tool-calls).
 - In the lists and objects of a call, the server puts in most of what the model forgets: the backslash before a quote inside a text, the quote that ends a text, and the last brackets.
+- The server does not make up what the model does not know. If the model writes `null` for a value that it does not have, that is what arrives, even if the schema does not allow it. Where the schema asks for a number, what the model writes stays as it is: a
+  calculation such as `3 * 24`, which makes a string of the whole list, 2.5 in place of a whole number, or 35 if only 15, 30 and 60 are listed. So does a word that is not listed, such as Saturday where the schema lists the days from Monday to Friday. And a
+  list ends where the model ends it, even if the schema asks for more items. All of this is as before. A program can refuse it, while a value made up to fit the schema would look right.
+- In the lists and objects of a call, a value that the model only spells in another way arrives as the schema lists it, such as `High` as `high` or `"15"` as 15. `None`, `True` and `False`, as in Python, arrive as `null`, `true` and `false`. Before, these three
+  made a string of the whole list.
 - A list or an object that the tool's schema describes with a `$ref` next to `null`, as pydantic does for optional models, reaches the program as such. Before, it came as a string.
 - Values that the tool's schema lists without a `type` reach the program as what they are. Before, null came as the string `"None"` with `{"enum": ["a", "b", null]}`, which is what pydantic writes for `Literal["a", "b", None]`, 5 came as `"5"` with
   `{"const": 5}`, and `[1, 2]` came as a string with `{"enum": [[1, 2], "all"]}`. What the schema allows as a string stays one: `none` is still the word in `["none", "auto", null]`. Nothing changes where a `type` stands next to the `enum` or `const`.

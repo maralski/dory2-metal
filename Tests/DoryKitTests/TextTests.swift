@@ -407,12 +407,12 @@ extension Picker {
     }
     /// Definitions elsewhere in the schema, values that may be null, and those that may be text or a word as well
     @Test func knowsWhichValuesAreJSON() {
-        let t = Tool(name: "find", parameters: ["type": "object", "$defs": ["Filter": ["type": "object", "properties": ["key": ["type": "string"], "in": ["type": "array", "items": ["type": "integer"], "minItems": 1]], "required": ["key"]]],
+        let t = Tool(name: "find", parameters: ["type": "object", "$defs": ["Filter": ["type": "object", "properties": ["key": ["type": "string"], "in": ["type": "array", "items": ["type": "integer"]]], "required": ["key"]]],
             "properties": ["one": ["$ref": "#/$defs/Filter"], "some": ["anyOf": [["type": "array", "items": ["$ref": "#/$defs/Filter"]], ["type": "null"]]], "maybe": ["anyOf": [["$ref": "#/$defs/Filter"], ["type": "null"]]], "either": ["type": ["string", "array"]], "word": ["anyOf": [["type": "array"], ["enum": ["all", nil]]]], "any": ["description": "x"],
                            "list": ["anyOf": [["type": "array", "items": ["type": "integer"]], ["const": nil]]], "bare": ["anyOf": [["items": ["type": "integer"]], ["enum": [nil]]]]]])
         /// The value as the program gets it, or nil if the guide does not let it through
         func value(_ name: String, _ v: String) -> JSON? { let c = call("find", (name, v)); guard follow(c, [t]) == (c, true) else { return nil }; return OutputParser.value(v, t.parameters?["properties"]?[name]) }
-        for name in ["one", "maybe"] { #expect(value(name, #"{"key": "a", "in": [1, 2]}"#) == ["key": "a", "in": [1, 2]]); for wrong in [#"{"in": [1]}"#, #"{"key": "a", "in": []}"#, "a"] { #expect(value(name, wrong) == nil) } }
+        for name in ["one", "maybe"] { #expect(value(name, #"{"key": "a", "in": [1, 2]}"#) == ["key": "a", "in": [1, 2]]); for wrong in [#"{"in": [1]}"#, #"{"key": "a", "in": ["b"]}"#, "a"] { #expect(value(name, wrong) == nil) } }
         #expect(value("some", #"[{"key": "a"}]"#) == [["key": "a"]]); #expect(value("some", "None") == JSON.null); #expect(value("maybe", "null") == JSON.null); #expect(value("one", "null") == nil)
         for name in ["either", "word", "any"] { #expect(value(name, "[1") == "[1"); #expect(value(name, "[1]") == [1]) }; #expect(value("word", "None") == JSON.null)
         for name in ["list", "bare"] { #expect(value(name, "[1, 2]") == [1, 2]); for none in ["null", "None"] { #expect(value(name, none) == JSON.null) }; for wrong in ["[1", "[\"a\"]", "all"] { #expect(value(name, wrong) == nil) } }
@@ -428,6 +428,19 @@ extension Picker {
         for n in [250, 300] { #expect(passes(n, #"{"a": "x", "kind": "kind 249"}"#)); #expect(!passes(n, "1")) }; #expect(passes(300, #"{"a": "x", "kind": "kind 299"}"#))
         for wrong in [#"{"a": "x", "kind": "kind 300"}"#, #"{"b": 1}"#] { #expect(!passes(250, wrong)); #expect(passes(300, wrong)) }
         #expect(follow("\n<function=tag>\n<parameter=tag>", [Self.list(of: Self.kinds(300))]).passed == "\n<function=tag>\n<parameter=tag")
+    }
+    /// Where the model has no value, it writes `null`, also if the schema does not allow that. A program can refuse it. Otherwise the model would have to make something up that looks right.
+    @Test func aMissingValueIsNull() throws {
+        let values: [(name: String, value: String, schema: JSON)] = [("name", "\"a\"", ["type": "string"]), ("born", "1", ["type": "integer"]), ("alive", "true", ["type": "boolean"]), ("size", "\"S\"", ["enum": ["S", "M"]]), ("maybe", "2", ["type": ["integer", "null"]]),
+            ("at", "{\"x\": 1.5}", ["type": "object", "properties": ["x": ["type": "number"]], "required": ["x"]]), ("tags", "[\"b\", \"c\"]", ["type": "array", "items": ["type": "string"], "minItems": 2, "maxItems": 2]), ("none", "[]", ["type": "array", "maxItems": 0])]
+        let item: JSON = ["type": "object", "properties": .object(values.map { .init($0.name, $0.schema) }), "required": .array(values.map { .string($0.name) })], tool = Self.list(of: item)
+        func list(_ other: [String: String] = [:]) -> String { "[{" + values.map { "\"\($0.name)\": \(other[$0.name] ?? $0.value)" }.joined(separator: ", ") + "}]" }
+        func arrives(_ s: String) -> JSON? { let c = call("tag", ("tags", s)); return follow(c, [tool]) == (c, true) ? OutputTests.read([c], [tool]).call?.arguments["tags"] : nil }
+        for other in [[:], ["at": "{\"x\": null}"], ["tags": "[null, \"c\"]"], ["tags": "[ null,null ]"], ["born": "\n  null\n"]] + values.map({ [$0.name: "null"] }) { let s = list(other); #expect(try arrives(s) == JSON(parsing: s), "\(s)") }
+        #expect(arrives("[null]") == [nil]); let whole = list(["name": #""\"a\"""#, "born": "null"]); #expect(try arrives(list(["name": #""\"a\""#, "born": "null"])) == JSON(parsing: whole))                 // the text before it lacks its quote
+        for other in [["born": "nul"], ["born": "nil"], ["born": "None"], ["born": "null1"], ["tags": "[null, \"b\", \"c\"]"], ["tags": "[null \"c\"]"], ["tags": "[\"b\" null]"], ["none": "[null]"], ["at": "{null: 1}"]] { #expect(arrives(list(other)) == nil, "\(other)") }
+        // It does not stand in for the whole list, nor for anything in an answer, which nobody can refuse.
+        #expect(arrives("null") == nil); for start in ["{\"at\": ", "{\"at\": {\"x\": "] { #expect(try answer(start + "null", ["properties": ["at": ["properties": ["x": ["type": "integer"]]]]]).passed == start) }
     }
     @Test func whatTheModelDidNotWriteSetsTheCallFree() { var g = CallGuide([Self.edit]); g.add(Array("\n<function=edit>\n<parameter=edits>\n[{I have thought".utf8)); #expect(g.isFree && g.complete && g.allows([0])) }
 
@@ -567,6 +580,24 @@ extension Picker {
             }
         }
     }
+    /// A list ends where the model ends it, also if the tool asks for more items. A program can refuse that. Otherwise the model would have to make some up, such as five days for someone who works on none.
+    @Test func aListCanBeTooShort() throws {
+        func list(_ item: JSON, _ few: Int, _ many: Int = 3) -> JSON { ["type": "array", "items": item, "minItems": .number("\(few)"), "maxItems": .number("\(many)")] }
+        let all = list(["type": "object", "properties": ["name": ["type": "string"], "days": list(["enum": ["Monday", "Tuesday"]], 1), "at": list(["type": "number"], 2, 2), "tags": list(["type": "string"], 2), "rows": list(list(["type": "integer"], 2), 2)]], 2)
+        let tool = Tool(name: "tag", parameters: ["type": "object", "properties": ["tags": all], "required": ["tags"]])
+        func arrives(_ s: String) -> JSON? { let c = call("tag", ("tags", s)); return follow(c, [tool]) == (c, true) ? OutputTests.read([c], [tool]).call?.arguments["tags"] : nil }
+        for s in ["[]", "[ ]", #"[{"name": "a"}]"#, #"[{"days": []}, {"days": [ ], "tags": []}]"#, #"[{"days": ["Monday"], "at": [1.5], "tags": ["a"]}]"#, #"[{"at": [], "rows": []}]"#, #"[{"at": [null], "rows": [[], [1]]}]"#] { #expect(try arrives(s) == JSON(parsing: s), "\(s)") }
+        // What the model forgets is put in there as well: the quote of the last text and the last brackets. And a comma too many goes.
+        for (s, right) in [(#"[{"name": "b", "tags": ["a]}]"#, #"[{"name": "b", "tags": ["a"]}]"#), (#"[{"at": [1,], "tags": ["a",]},]"#, #"[{"at": [1], "tags": ["a"]}]"#)] { #expect(try arrives(s) == JSON(parsing: right), "\(s)") }
+        for s in [#"[{"at": [1, 2, 3]}]"#, #"[{"name": "a", "days": [, "Monday"]}]"#] { #expect(arrives(s) == nil) }               // it cannot have more than the tool asks for
+        for s in ["[", "[{}"] { #expect(try answer(s + "]", all).passed == s) }                                  // an answer has to fit, because nobody can refuse it
+    }
+    /// In a call, too, blanks come where nothing else fits in a name, whatever the model wants.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func blanksInANameComeInACall() throws {
+        let name = "a  \u{1D538}", tool = Self.list(of: ["type": "object", "properties": .object([.init(name, ["type": "integer"])]), "required": [.string(name)]]); var p = Picker(.greedy, try inTags("[{", tool)), out: [UInt8] = []
+        for i in 0..<30 where out.last != 58 { let token = p.pick(try scores([("France", 9), ("\n", 5), (" ", 4), ("}", 1)]), at: i).token; p.wrote(token); out += try #require(words).bytes(of: token) }
+        #expect(String(decoding: out, as: UTF8.self) == "\"a  \u{1D538}\":")
+    }
     /// The guide while it corrects this word
     private func correcting(_ g: Guide, _ wrong: Int) -> Guide { var x = g; x.instead = g.inside(wrong); return x }
     /// A guide in the middle of a call of `edit`, after this much of the list
@@ -601,6 +632,8 @@ extension Picker {
         for i in t.encode("\": [1, 2") { #expect(free.allows(i)); free.wrote(i) }; #expect(try pick([("</", 5), ("}", 4), ("]", 3)], free) == "]")
         // only if it is the likeliest word, not if it is drawn by chance
         for seed in 0..<60 { let how = Sampling(seed: UInt64(seed)); #expect(try pick([("}", 5), ("</", 3)], inList(wrong + "\""), how) == "}"); #expect(try pick([("x", 5), ("\n", 3), ("\\n", 1)], text, how) != "\n") }
+        // also if the tool asks for more items than the model has written
+        let two = Self.list(of: ["type": "array", "items": ["type": "string"], "minItems": 2]); #expect(try pick([("</", 5), (",", 4), ("]", 3)], inTags(#"[["a""#, two)) == "]")
         // not before the list has begun, not when it is complete, and not between the parameters
         #expect(try pick([("</", 5), ("[", 4)], inList("")) == "["); #expect(try pick([("</", 5), ("\n", 4)], inList("[]")) == "\n"); #expect(try pick([("</", 5), ("<", 4)], inList("[]\n")) == "</")
         for g in [try inList(""), try inList("[]"), try inList("[]\n")] { #expect(Picker(.greedy, g).once(try scores([("[", 4), ("\n", 3), ("</", 2)], [end: 5]), at: 9).token != end) }
@@ -660,7 +693,7 @@ extension Picker {
         let box = Tool(name: "box", parameters: ["properties": ["about": ["properties": ["size": ["properties": ["w": ["type": "integer"], "in": ["type": "array", "items": ["type": "string"], "maxItems": 2]]], "name": ["type": "string"]]]], "required": ["about"]])
         func inBox(_ s: String) throws -> Guide { var g = try #require(try Guide(nil, t, thinking: false, tools: [box])); for i in t.encode("<tool_call>\n<function=box>\n<parameter=about>\n" + s) { #expect(g.allows(i)); g.wrote(i) }; return g }
         #expect(try written(",", "]},", inBox(#"{"size": {"w": 5, "in": ["a", "b""#)) == "]},"); #expect(try written("}", "]}", inBox(#"{"size": {"in": ["a""#)) == "]}"); #expect(try written("\"}", "\"]}", inBox(#"{"size": {"in": ["a"#)) == "\"]}")
-        #expect(try inBox(#"{"size": {"w": 5, "in": ["a", "b""#).meaning(of: id(",")).words == [Array("]},".utf8)])       // more than one at once
+        #expect(try inBox(#"{"size": {"w": 5, "in": ["a", "b""#).meaning(of: id(","))?.words == [Array("]},".utf8)])       // more than one at once
         for (end, wrong, right) in [("\"", ",", "}"), ("", "\",", "\"}")] { #expect(try written(wrong, right, inBox(#"{"size": {"w": 5}, "name": "b"# + end)) == right) }                      // here no bracket helps
         let rows = Tool(name: "rows", parameters: ["properties": ["rows": ["type": "array", "items": ["properties": ["at": ["properties": ["name": ["type": "string"]]]]]]], "required": ["rows"]])
         var g = try #require(try Guide(nil, t, thinking: false, tools: [rows])); for i in t.encode("<tool_call>\n<function=rows>\n<parameter=rows>\n[{\"at\": {\"name\": \"b") { g.wrote(i) }; #expect(try written("\"},", "\"}},", g) == "\"}},")      // the first one is there
@@ -680,8 +713,105 @@ extension Picker {
         // It ends an object without the new text. Nothing helps there, and white space would only put it off: the model wants the same again, and in the end it writes blank lines into a text. After a number, a blank ends it.
         for list in [#"[{"oldText": "a""#, "[{\"oldText\": \"a\"\n "] { let g = try inList(list); #expect(try pick([("},", 5), (" ", 4), ("\n", 3), (",", 2)], g) == "," && pick([("},", 5), (" ", 4)], g).hasPrefix(",") && pick([(" ", 5), (",", 4)], g) == " ", "\(list)") }
         var after = Picker(.greedy, try inList(#"[{"oldText": "a""#)); for (s, out) in [("},", ","), (" ", " ")] { let token = after.pick(try scores([(s, 5), (",", 2)]), at: 9).token; #expect(try token == id(out)); after.wrote(token) }
-        #expect(try pick([("px", 5), (" ", 4), ("0", 3)], inBox(#"{"size": {"w": 5"#)) == " ")
+        #expect(try pick([("\"", 5), (" ", 4), ("0", 3)], inBox(#"{"size": {"w": 5"#)) == " ")
         for blank in [" ", "\n"] { #expect(try pick([(blank, 5), (",", 4), ("]", 3)], inList(last + "\"}" + String(repeating: " ", count: 60))) == ",") }           // too many blanks do not end the list
+    }
+    /// A guide in the middle of a call of a tool with the one parameter `tags`, after this much of it
+    private func inTags(_ s: String, _ tool: Tool) throws -> Guide {
+        let t = try #require(words); var g = try #require(try Guide(nil, t, thinking: false, tools: [tool])); g.wrote(OutputParser.callStart); for i in t.encode("\n<function=tag>\n<parameter=tags>\n" + s) { #expect(g.allows(i), "\(s)"); g.wrote(i) }; return g
+    }
+    /// What the program gets when the model wants to write this, and anything that could stand in for a word of it is likely, too. After a word that is corrected, it goes on with the next one. If it gets something else
+    /// instead, it goes on from there if that is how its own word begins, and otherwise it wants the same again.
+    private func arrives(_ list: String, _ tool: Tool, _ others: [(String, Float)]) throws -> JSON? {
+        let t = try #require(words); var p = Picker(.greedy, try inTags("", tool)), out: [UInt8] = [], left = Array((list + "\n</parameter>\n</function>\n").utf8)[...], n = 0
+        while !left.isEmpty, n < 300 {
+            let want = try #require(t.encode(String(decoding: left, as: UTF8.self), marks: false).first), g = try #require(p.guide), whole = g.allows(want) || g.meaning(of: want)?.words.isEmpty != true; var got: [UInt8] = []
+            repeat { let token = p.pick(try scores(others, [want: 9]), at: n).token; p.wrote(token); got += t.bytes(of: token); n += 1 } while p.guide?.instead.words.isEmpty == false
+            out += got; left = left.dropFirst(whole ? t.bytes(of: want).count : left.starts(with: got) ? got.count : 0)
+        }
+        return OutputTests.read(["\n<function=tag>\n<parameter=tags>\n" + String(decoding: out, as: UTF8.self)], [tool]).call?.arguments["tags"]
+    }
+    /// Whatever stood in for a number would be another number, and that would look right: 3 for `3 * 24`, or 25 for `2.5` if the schema asks for a whole one. So the word that the model wants stays, and the program can refuse
+    /// what it gets. `None` is no such word. The model means `null` and writes it as Python does.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func nothingStandsInForANumber() throws {
+        let born = "\"born\":"
+        let tool = Self.list(of: ["type": "object", "properties": ["name": ["type": "string"], "born": ["type": "integer"], "high": ["type": "number"], "alive": ["type": "boolean"], "all": ["type": "array", "items": ["type": "integer"]], "more": [:],
+                                                             "min": ["enum": [5, 15, 30, 50, -10, "a1"]], "two": ["type": "array", "items": ["type": "integer"], "minItems": 2, "maxItems": 2], "at": ["properties": ["x": ["type": "integer"]]]]])
+        func after(_ s: String) throws -> Guide { try inTags("[{" + s, tool) }
+        let others: [(String, Float)] = [(" ", 4), (" -", 3), ("2", 2), ("}", 1.5), (",", 1), (" true", 1), (" \"", 0.5)]
+        for how in [Sampling.greedy] + (0..<10).map({ Sampling(seed: $0) }) {
+            func gets(_ word: String, _ s: String) throws -> String { try pick(others.filter { $0.0 != word } + [(word, 9)], after(s), how) }
+            for (s, wrong, right) in [(born, " None", " null"), (born + " ", "None", "null"), (born + "\n  ", " None", " null"), ("\"name\":", " None", " null"), ("\"alive\":", " None", " null"), ("\"alive\":", " True", " true"),
+                                      ("\"more\":", " True", " true"), ("\"more\":", " False", " false"), ("\"more\": [", "None", "null"), ("\"all\": [3,", " None", " null")] { #expect(try gets(wrong, s) == right, "\(s)\(wrong)") }
+            for (s, word) in [(born, " ("), (born, " \""), (born + " ", "about"), (born + " 3", " *"), (born + " 3", "."), (born + " 3", ":"), (born + " 3", "px"), (born + " 0", "5"), (born + " 3 ", "0"), (born + " 3,", "0"), (born + " 3,\n  ", "0"), (born + " -", "}"), ("\"high\": 3.", "\""), ("\"high\": 3.5", "."), ("\"all\": [", "("), ("\"all\": [3,", " \""),
+                              ("\"min\": ", "7"), ("\"min\": 1", "0"), ("\"min\": 3", "5"), ("\"min\": 3", ","), ("\"min\": 5", "5"), ("\"min\": 5", "."), ("\"min\": 15", "0"), ("\"min\": 15", " *"), ("\"min\": -", "5")] {
+                #expect(try gets(word, s) == word, "\(s)\(word)")
+            }
+            // After a finished number, the model has only forgotten a comma or a bracket. The number ends, and no other digit comes.
+            for wrong in [" {", " [", "\""] {
+                for (sign, s) in [(" ", born), ("\n", born), ("}", born), (",", "\"all\": ["), ("]", "\"all\": ["), (",", "\"two\": ["), ("]", "\"two\": [1, ")] { #expect(try pick([(wrong, 9), ("2", 5), (sign, 4)], after(s + "3"), how) == sign, "\(s)3\(wrong)") }
+                #expect(try pick([(wrong, 9), ("0", 5), (" ", 4)], after("\"min\": 5"), how) == " "); #expect(try pick([(wrong, 9), ("2", 5), (",", 4)], after(born + "3 "), how) == ",")
+            }
+            #expect(try pick([("2", 9), (",", 4)], after("\"name\": \"a1\""), how) == ",")                   // a text that has digits is no number
+        }
+        // That is so only if the likeliest word breaks the number, not if it is drawn by chance. But `None` comes as often as the model wants it.
+        func picks(_ s: [(String, Float)], _ start: String) throws -> Set<String> { try Set((0..<60).map { try pick(s, after(start), Sampling(seed: UInt64($0))) }) }
+        #expect(try picks([("2", 5), (" *", 4.5)], born + " 3") == ["2"]); #expect(try picks([(" *", 5), ("2", 4.5)], born + " 3") == [" *", "2"]); #expect(try picks([(" ", 5), (" None", 4.5), (" (", 4.5)], born) == [" ", " null"])
+        #expect(try picks([("n", 5), ("None", 4.5)], "\"name\": \"\\") == ["n"])                                         // in a text, it is a word like others
+        func arrives(_ list: String) throws -> JSON? { try self.arrives(list, tool, others) }
+        #expect(try arrives(#"[{"name": "a", "born": None, "alive": True}, {"name": None, "high": 1.5}]"#) == [["name": "a", "born": nil, "alive": true], ["name": nil, "high": 1.5]])
+        for broken in [#"[{"name": "a", "born": 3 * 24}, {"name": "b"}]"#, #"[{"born": (2026 - 120) + 35, "name": "a"}]"#, #"[{"high": 1:52}]"#, #"[{"born": 3 000, "name": "a"}]"#, #"[{"born": 3,000}]"#, #"[{"high": 2 1/2, "name": "a"}]"#, #"[{"high": 1.250.000}]"#, #"[{"min": 5 000, "two": [1, 2]}]"#] { #expect(try arrives(broken) == .string(broken)) }
+        // Where the object or the list has to end after the number, the bracket before the comma seems to be missing. It is put in, but the digits after the comma still belong to the number.
+        for broken in [#"[{"at": {"x": 3,000}, "name": "a"}]"#, #"[{"two": [1, 3,000], "name": "a"}]"#, #"[{"two": [1, 2, 3]}]"#] { #expect(try arrives(broken)?.string != nil, "\(broken)") }
+        #expect(try arrives(#"[{"name": "a", "born": 2.5}, {"born": "3"}]"#) == [["name": "a", "born": 2.5], ["born": "3"]])
+    }
+    private static let days: JSON = ["enum": ["Monday", "Tuesday", "Mon", "in_progress", "café \"B\""]]
+    /// A tool whose schema lists the values of most members
+    private static let plan: Tool = {
+        let form: JSON = ["anyOf": .array(["circle", "square"].map { ["type": "object", "properties": ["kind": ["const": .string($0)], "r": ["type": "integer"]], "required": ["kind"]] })]
+        return list(of: ["type": "object", "properties": ["day": days, "all": ["type": "array", "items": days], "sure": ["type": "boolean"], "min": ["enum": [15, 30]], "mins": ["type": "array", "items": ["enum": [15, 30]]], "soon": ["anyOf": [["type": "null"], ["enum": [15, 30]]]], "same": ["$ref": "#/properties/tags/items/properties/min"], "more": ["type": ["array", "null"]], "span": ["anyOf": [["enum": ["all"]], ["type": "array", "items": ["type": "integer"]]]], "unit": ["enum": ["MW", "m", "-a", "12", "x-y", "x_y"]], "any": ["anyOf": [days, ["type": "string"]]], "form": form,
+                                                          "when": ["type": "object", "properties": ["day": ["anyOf": [days, ["type": "null"]]]], "required": ["day"]], "note": ["type": "string"]]])
+    }()
+    /// Where the schema lists values and the model wants another one, its own stays, so that the program can refuse it. If one of the list had to come, such as Monday for Saturday, it would look right.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func aWordOfItsOwnStays() throws {
+        func arrives(_ list: String) throws -> JSON? { try self.arrives(list, Self.plan, [("\"", 4), (" \"", 4), ("Monday", 3), ("1", 3), (" true", 2), ("}", 1.5), (",", 1)]) }
+        for own in ["Saturday", "Mondays", "Tues", "in stock", "in", "", "M", "Saturday, or \"Sunday\"", "a\nb", "日曜日", "}", "Monday]", "Monday, Tuesday", "Mon }"] as [JSON] {
+            for list in [[["day": own, "note": "a"]], [["note": "b"], ["day": own]], [["all": ["Monday", own, "Tuesday"], "note": "c"]], [["sure": own], ["min": own, "note": "d"]], [["mins": [15, own, 30]], ["mins": [own]]], [["soon": own], ["same": own, "note": "d"]], [["when": ["day": own], "note": "e"]], [["form": ["kind": own, "r": 1], "note": "f"]]] as [JSON] {
+                #expect(try arrives(list.compact) == list, "\(list.compact)")
+            }
+        }
+        for s in [#"{"day":["Monday","Tuesday"],"note":"a"}"#, #"{"day":{"from":"Monday"}}"#, #"{"day":5,"note":"a"}"#, #"{"day":-5}"#, #"{"sure":0}"#, #"{"sure":[true],"note":"a"}"#, #"{"day":null}"#, #"{"all":[null,"Monday"]}"#, #"{"span":5}"#, #"{"span":"most","note":"a"}"#, #"{"span":[1,2],"note":"a"}"#] { #expect(try arrives("[\(s)]") == JSON(parsing: "[\(s)]"), "\(s)") }
+        for broken in [#"[{"day": , "note": "a"}]"#, #"[{"day": }]"#, #"[{"sure": }, {"note": "a"}]"#] { #expect(try arrives(broken) == .string(broken)) }                // no value at all
+        // What it forgets is put in as elsewhere: the quote before a word or after it, and a bracket.
+        for (s, right) in [(#"{"day": Saturday, "note": "a"}"#, #"{"day":"Saturday","note":"a"}"#), (#"{"sure": perhaps}"#, #"{"sure":"perhaps"}"#), (#"{"day": Monday, "note": "a"}"#, #"{"day":"Monday","note":"a"}"#), (#"{"day": "Saturday, "note": "a"}"#, #"{"day":"Saturday","note":"a"}"#),
+                           (#"{"day": "Monday, "note": "a"}"#, #"{"day":"Monday","note":"a"}"#), (#"{"day": "Monday}"#, #"{"day":"Monday"}"#), (#"{"day": "Sunday}"#, #"{"day":"Sunday"}"#), (#"{"when": {"day": "Sunday", "note": "a"}"#, #"{"when":{"day":"Sunday"},"note":"a"}"#), (#"{"day": None, "note": "a"}"#, #"{"day":null,"note":"a"}"#)] {
+            #expect(try arrives("[\(s)]") == JSON(parsing: "[\(right)]"), "\(s)")
+        }
+        // Before a line break, a word is over. The quote is written, so the model sees it, too.
+        let line = "[\n  {\n    \"day\": \""; #expect(try arrives(line + "Monday\n  }\n]") == [["day": "Monday"]])
+        #expect(try pick([("\n", 9), ("s", 5), ("\"", 4)], inTags(line + "Monday", Self.plan)) == "\""); #expect(try pick([("\n", 9), ("day", 5), ("\\n", 4)], inTags(line + "Tues", Self.plan)) == "\\n")
+        // Where a list or `null` has to come, a text is no value of its own.
+        #expect(try pick([(" \"", 9), (" [", 4), (" null", 3)], inTags("[{\"more\":", Self.plan)) == " [")
+    }
+    /// If the model only spells a listed value in another way, the program gets it as it is listed.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func aListedWordKeepsItsSpelling() throws {
+        func arrives(_ member: String) throws -> JSON? { try self.arrives("[{\(member)}]", Self.plan, [("\"", 4), ("Monday", 3), ("1", 3), ("}", 1.5)])?.array?[0] }
+        for (own, right) in [("monday", "Monday"), ("MON", "Mon"), (" Monday ", "Monday"), ("'Monday'", "Monday"), ("In progress", "in_progress"), ("in-progress", "in_progress"), ("inProgress", "in_progress"), ("IN_PROGRESS", "in_progress"), (#"CAF\u00c9 \"b\""#, "café \"B\"")] as [(String, JSON)] {
+            for (s, x) in [("\"day\": \"\(own)\", \"note\": \"a\"", ["day": right, "note": "a"]), ("\"all\": [\"\(own)\", \"Monday\", \"\(own)\"]", ["all": [right, "Monday", right]]), ("\"when\": {\"day\": \"\(own)\"}", ["when": ["day": right]])] as [(String, JSON)] { #expect(try arrives(s) == x, "\(s)") }
+            #expect(try arrives("\"any\": \"\(own)\"") == JSON(parsing: "{\"any\": \"\(own)\"}"))                                     // here any text fits
+        }
+        for (s, x) in [(#""min": "15""#, ["min": 15]), (#""mins": ["15", 30, "30"]"#, ["mins": [15, 30, 30]]), (#""soon": "15""#, ["soon": 15]), (#""same": "30""#, ["same": 30]), (#""sure": "True""#, ["sure": true]), (#""when": {"day": "null"}"#, ["when": ["day": nil]]), (#""form": {"kind": "Circle", "r": 1}"#, ["form": ["kind": "circle", "r": 1]]), (#""form": {"kind": "Square", "r": 1}"#, ["form": ["kind": "square", "r": 1]])] as [(String, JSON)] { #expect(try arrives(s) == x, "\(s)") }
+        // These can mean something else: milliwatts, a month, the other direction, two numbers, and one of two.
+        for own in ["mW", "M", "a", "1-2", "1 2", "xy", "X Y"] { #expect(try arrives("\"unit\": \"\(own)\"") == ["unit": .string(own)]) }
+    }
+    /// A value of its own comes as often as the model says it, like any other word. If only the likeliest word could be one, a goldfish would be a bird each time in which the model is not sure.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func aWordOfItsOwnCanBeDrawn() throws {
+        func picks(_ s: [(String, Float)], _ start: String) throws -> Set<String> { try Set((0..<60).map { try pick(s, inTags("[{" + start, Self.plan), Sampling(seed: UInt64($0))) }) }
+        #expect(try picks([("Mon", 5), ("Sat", 4.5)], "\"day\": \"") == ["Mon", "Sat"]); #expect(try picks([(" true", 5), (" \"", 4.5)], "\"sure\":") == [" true", " \""]); #expect(try picks([("day", 5), ("s", 4.5)], "\"day\": \"Mon") == ["day", "s"])
+        // A missing quote or a list is no value of its own. There the likeliest word decides.
+        #expect(try picks([(" \"", 5), ("Sat", 4.5), (" [", 4.5), ("5", 4.5)], "\"day\":") == [" \""])
+        // `</think>` and other marks are no words.
+        for s in ["\"day\": \"Mon", "\"sure\":", "\"min\":", "\"min\": 1"] { #expect(try inTags("[{" + s, Self.plan).meaning(of: OutputParser.thinkEnd) != nil, "\(s)") }
     }
     /// A quote that ends a text can be one of the text that the model forgot to escape. What comes after it tells: the rest of the word or, if there is none, the next word.
     @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func knowsWhatAQuoteMeans() throws {

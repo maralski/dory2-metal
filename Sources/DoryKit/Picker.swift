@@ -20,7 +20,7 @@ struct Picker {
     let sampling: Sampling
     private var written: [Int: Int] = [:]                             // how often the answer contains a token
     private let adjusts: Bool
-    private var guide: Guide?
+    private(set) var guide: Guide?
     init(_ s: Sampling, _ g: Guide? = nil) { sampling = s; guide = g; adjusts = s.presencePenalty != 0 || s.frequencyPenalty != 0 || s.repeatPenalty != 1 || !s.bias.isEmpty }
     /// The answer now contains this token too.
     mutating func wrote(_ token: Int) { if adjusts { written[token, default: 0] += 1 }; guide?.wrote(token) }
@@ -50,11 +50,12 @@ struct Picker {
         found.sort { $0.score > $1.score || $0.score == $1.score && $0.id < $1.id }; if found.count > 512 { found.removeLast(found.count - 512) }
         if guide?.active == true {
             if let wrong { guide!.instead = guide!.inside(wrong) } else if guide!.isOpen, guide!.instead.words.isEmpty {
-                var wanted = draw(found, position); let best = found[0].id                           // Chance does not decide what fits and whether a text is over. The likeliest word does.
-                if wanted.token != best, !guide!.allows(wanted.token) || guide!.isOver(wanted.token) != guide!.isOver(best) { wanted = draw([found[0]], position) }
+                // Chance does not decide what fits and whether a text is over. The likeliest word does. But `None` and a value of its own come as often as the model says them.
+                var wanted = draw(found, position); let best = found[0].id
+                if wanted.token != best, !guide!.allows(wanted.token) && guide!.constant(wanted.token) == nil && !guide!.isOwn(wanted.token) || guide!.isOver(wanted.token) != guide!.isOver(best) { wanted = draw([found[0]], position) }
                 let t = wanted.token; if guide!.endsEarly(t) { return guide!.bracket.map { ($0, 1) } ?? wanted }
-                if guide!.allows(t) || guide!.inText && guide!.doubts(t) { return wanted }; guide!.instead = guide!.meaning(of: t)
-            } else if guide!.spaceMustBeMeant, !guide!.allows(draw(found, position).token) { guide!.instead.ends = false }
+                if guide!.allows(t) || guide!.inText && guide!.doubts(t) { return wanted }; guard let other = guide!.meaning(of: t) else { return wanted }; guide!.instead = other
+            } else if guide!.spaceMustBeMeant, !guide!.allows(draw(found, position).token) { guide!.instead.space = false }
             if let owed = guide!.owed { return (owed, 1) }
             found = found.filter { guide!.allows($0.id) }; if found.isEmpty { found = [guide!.best(scores)] }                         // nothing likely fits, so look at every token
         }

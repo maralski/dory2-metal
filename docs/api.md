@@ -98,6 +98,9 @@ Enforced while the model writes: `type` (also several), `properties`, `required`
 **Not enforced**, and not reported either: limits on values such as `pattern`, `format`, `minimum`, `maxLength` or `uniqueItems`, and `prefixItems`. Check these yourself. A schema that cannot be followed at all (a reference to another file, `allOf` with several members, a definition that contains itself without end) is
 refused with status 400. Where an object names its `properties` and says nothing about `additionalProperties`, only the named ones are written. An answer that reaches `max_tokens` may stop in the middle of the JSON.
 
+An answer has to fit its schema even where the model does not know a value or wants one that the schema rules out. Then something else comes that fits, and that looks right. So allow `null` where a value can be missing, for example with `"type": ["integer", "null"]`, list a word for
+everything else in an `enum`, such as `other`, and ask for a number of items with `minItems` only where there are always that many.
+
 An `enum` can have any number of words, and an `anyOf` or `oneOf` any number of constants. Everything else in it, such as objects, lists and what is behind a `$ref`, is followed one by one, up to 256 that begin with the same sign. A schema with more is refused with status 400, too. Choices
 within choices multiply until something tells them apart: 20 kinds of objects that all begin with one of 20 other objects make 400. That shows only while the model writes, so the answer then ends with an error, not with JSON that only looks right. It helps if every kind of object begins with
 the member that names it, such as `"kind": {"const": "circle"}`.
@@ -107,11 +110,19 @@ the member that names it, such as `"kind": {"const": "circle"}`.
 A complete call has the form that the tool asks for, because words that would break it are ruled out while the model writes:
 
 - It calls a tool of the request, only with parameters that this tool has, each of them once, and with all that are `required`.
-- A parameter that has to be a list or an object, or `null` where that is allowed, is JSON that fits its schema. What is enforced there and what is not is the same as under [JSON Schema](#json-schema).
+- A parameter that has to be a list or an object, or `null` where that is allowed, is JSON that fits its schema, apart from values that the model does not have or that the schema does not know, and from lists that are too short; see below. What is enforced there and what is not is the same as under [JSON Schema](#json-schema).
 
 This goes for all three APIs, for calls that `tool_choice` asks for and for those that the model decides on, also while it reasons. **Not guaranteed** is this:
 
 - All other values are plain text, and the model is free in what it writes there. If the schema asks for a number, `true` or one of several words and the model writes something else, the program gets a string.
+- In a list or an object, the model can write `null` for any value that it does not have, such as the year in which someone died who is still alive, even if the schema does not allow that.
+- A list can have fewer items than `minItems` asks for. For someone who works on no day, an empty list of days arrives, and not one that the model had to fill with days. But it cannot have more than `maxItems` allows. What the model wants to add to a
+  list that is full is missing then, or comes in another item.
+- Where the schema asks for a number in a list or an object, what the model writes stays as it is. 2.5 arrives even if it has to be a whole number, and so does 35 if the schema only lists 15, 30 and 60. With a calculation such as `3 * 24`, or with `3 000`, the
+  whole list or object arrives as a string. In all these cases, nothing is guaranteed for the rest of the call. A program can refuse such a value. If the server put in a number that fits, that would be wrong, too, but it would look right.
+- Where the schema lists the values in a list or an object, with `enum`, `const` or `boolean`, the model can write one of its own. If the days from Monday to Friday are listed and the question is about Saturday, `Saturday` arrives, and not one of the
+  listed days. If there can be only one day and the model writes a list of two, this list arrives. A listed value in another spelling arrives as it is listed: `High` as `high`, `In progress` as `in_progress`, and `"15"` as 15. But the model knows the
+  list, too, and often picks a value from it although none is right. So list a word for everything else here as well, such as `other`.
 - Some tools are left alone: those that also take parameters they do not name (`additionalProperties` is `true` or a schema, or there are no `properties`), and those whose schema cannot be followed, offers a choice between several objects, or says more than is enforced
   (`patternProperties`, `prefixItems` next to `items`, or one of `anyOf`, `oneOf`, `allOf` and `$ref` next to `properties`). Such a schema is no error here, as it is for the form of an answer. Where a list or an object can go on in more than 256 ways, for example with one of
   300 kinds of objects, the rest of the call is left alone. Any number of allowed words is fine.
