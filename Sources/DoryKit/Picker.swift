@@ -54,7 +54,7 @@ struct Picker {
                 if wanted.token != best, !guide!.allows(wanted.token) || guide!.isOver(wanted.token) != guide!.isOver(best) { wanted = draw([found[0]], position) }
                 let t = wanted.token; if guide!.endsEarly(t) { return guide!.bracket.map { ($0, 1) } ?? wanted }
                 if guide!.allows(t) || guide!.inText && guide!.doubts(t) { return wanted }; guide!.instead = guide!.meaning(of: t)
-            }
+            } else if guide!.spaceMustBeMeant, !guide!.allows(draw(found, position).token) { guide!.instead.ends = false }
             if let owed = guide!.owed { return (owed, 1) }
             found = found.filter { guide!.allows($0.id) }; if found.isEmpty { found = [guide!.best(scores)] }                         // nothing likely fits, so look at every token
         }

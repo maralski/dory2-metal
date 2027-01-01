@@ -24,6 +24,11 @@
 - An answer in a JSON format can use every word of an `enum`. Before, only the first 64 could be written: with a list of 249 countries, the model had to put another country in place of any of the other 185, the answer looked right, and nothing reported it. The same
   happened to the members of an `anyOf` or `oneOf` after the 64th. Now there is no limit for constants, and up to 256 kinds of objects and as many of lists are followed. A schema with more is refused with status 400, and an answer in which choices within choices
   multiply to more than that ends with an error. [What is enforced](docs/api.md#json-schema).
+- An answer in a JSON format begins with its JSON. Before, if the question did not say that JSON is wanted, the model often wrote line breaks first, up to 60 tokens of them: it would rather begin with a sentence, and white space was the likeliest thing that the
+  format allowed. Chat programs never got to see them, but they took time and counted towards `max_tokens`. Inside the JSON, line breaks no longer pile up either where the model wants something that the schema rules out. Without reasoning, 160 of 528 answers to 66
+  questions began with such tokens, 27 on average, and now none does. All answers together have 15 % fewer tokens and are as good as before: 398 are right, 388 before. With reasoning, it was 6 of 99 answers, and now none; 74 are right, 73 before.
+- If a request has tools and a JSON format, the model can call a tool before it answers. Before, it missed the chance: the line break that it writes before a call counted as the beginning of the JSON and ruled the call out, so the model made up what the tool would have
+  said. Of 96 answers to 11 questions that need a tool, 93 now begin with the call, before none. Of 96 answers to 11 questions that do not need one, none does now, before 14.
 
 ## 0.3.0 (2026-12-31)
 

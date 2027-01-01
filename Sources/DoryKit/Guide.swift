@@ -50,15 +50,15 @@ struct JSONGuide {
     /// There were more ways to read the text than it follows, so it has lost some. What they allow would be refused from there on: an answer ends with the error `lost`, and in a call the guide gives up.
     private(set) var tooMany = false
 
-    /// `whole`: a schema is refused if it is clear from the start that there can be too many ways to read a text. Otherwise that shows on the way, in `tooMany`.
-    init(_ f: AnswerFormat, whole: Bool = true) throws {
+    /// `whole`: a schema is refused if it is clear from the start that there can be too many ways to read a text. Otherwise that shows on the way, in `tooMany`. `space`: whether white space can come before the JSON.
+    init(_ f: AnswerFormat, whole: Bool = true, space: Bool = false) throws {
         switch f {
-        case .json: self.init(.object([], others: .any), [:])
-        case .schema(let s): var b = Builder(root: s); let n = try b.node(s); try b.checkCircles(); if whole { try b.checkChoices() }; self.init(n, b.names)
+        case .json: self.init(.object([], others: .any), [:], space: space)
+        case .schema(let s): var b = Builder(root: s); let n = try b.node(s); try b.checkCircles(); if whole { try b.checkChoices() }; self.init(n, b.names, space: space)
         }
     }
-    /// `end`: in a call, the text that has to follow the JSON
-    private init(_ n: Node, _ names: [String: Node], then end: [UInt8] = []) { self.names = names; inCall = !end.isEmpty; states = [State(stack: (end.isEmpty ? [] : [.literals([end], 0..<1, at: 0)]) + [.value(n)])] }
+    /// `end`: in a call, the text that has to follow the JSON. Without `space`, it begins as if there were as much white space already as there can be.
+    private init(_ n: Node, _ names: [String: Node], then end: [UInt8] = [], space: Bool = true) { self.names = names; inCall = !end.isEmpty; states = [State(stack: (end.isEmpty ? [] : [.literals([end], 0..<1, at: 0)]) + [.value(n)], space: space ? 0 : JSONGuide.mostSpace)] }
     /// Whether the answer may end here
     var complete: Bool { states.contains { $0.stack.isEmpty || $0.stack.count == 1 && { if case .number(let d, _) = $0 { return d.done }; return false }($0.stack[0]) } }
     func allows(_ bytes: [UInt8]) -> Bool {
@@ -122,6 +122,8 @@ struct JSONGuide {
     func isOver(_ bytes: [UInt8]) -> Bool? { guard let i = states.first(where: \.lacks)?.repairs.last?.at else { return nil }; var g = self; return bytes.allSatisfy { g.next($0) } && g.states.contains { $0.repairs.contains { $0.at == i } } }
     /// Whether a number was written last, which can go on
     var inNumber: Bool { states.contains { if case .number? = $0.stack.last { true } else { false } } }
+    /// Whether white space was written last, outside of texts, names and constants
+    var inSpace: Bool { states.allSatisfy { $0.space > 0 } }
     /// If the value of a member begins on a line of its own here: the blanks before it on this line
     var indent: [UInt8]? { gap.flatMap { g in g.lastIndex(of: 10).map { Array(g[($0 + 1)...]) } } }
     /// If a text is open, or a name that can be any, how far an escape in it has come; 0 where a quote would end it
@@ -386,7 +388,7 @@ struct Guide {
 
     /// Nil if there is nothing to keep to. The model can call a function instead of answering, or has to if `must` says so.
     init?(_ f: AnswerFormat?, _ t: Tokenizer, thinking: Bool, tools: [Tool], call must: Prompt.Call = .free) throws {
-        json = try f.map { try JSONGuide($0) }; tokenizer = t; self.tools = tools; place = json == nil || must != .free ? .free : thinking ? .before : .inside; if json == nil, tools.isEmpty { return nil }
+        json = try f.map { try JSONGuide($0, space: !tools.isEmpty) }; tokenizer = t; self.tools = tools; place = json == nil || must != .free ? .free : thinking ? .before : .inside; if json == nil, tools.isEmpty { return nil }
         if must != .free { call = CallGuide(tools); call!.add(Array("\n\(must.start)".utf8)) }
     }
     var active: Bool { call.map { !$0.isFree } ?? (place == .inside) }
@@ -395,6 +397,10 @@ struct Guide {
     /// Whether a text in the JSON of a call is open. Almost any word can go on with it, so a word that does not fit must not simply give way to the next best one: that would put something into the text
     /// that the model did not mean. After the last member of an object, it often wants `",` instead of `"}` and is almost certain of it. The next best word is a bracket inside the text.
     var inText: Bool { call?.inText ?? false }
+    /// Whether white space can come here only if the model wants it, and not in place of a word that does not fit. In the JSON of an answer that is so right after other white space, because more of it would only put it off;
+    /// see `Instead`. The first blank may stand in, or numbers go wrong: if the model wants a text after `"born":`, the next best word is ` -`, since no digit comes with a blank before it. Before the JSON has begun, the
+    /// same goes for the mark of a call. The model writes a line break before a call, so if it does not want one of the two, it wants to answer.
+    var spaceMustBeMeant: Bool { call == nil && place == .inside && (!started || json!.inSpace) }
     /// Whether a list or an object of a call is open. Then what the model wants counts, even if it does not fit; see `endsEarly`.
     var isOpen: Bool { call?.isOpen ?? false }
     /// What comes instead of a word that does not fit: one of these, and as a whole. The model sees only its beginning at first, does not recognise it and would start again. Without words, everything that fits
@@ -460,7 +466,7 @@ struct Guide {
         guard active else { return true }; let ends = Dory.ends.contains(token), b = tokenizer.bytes(of: token), isWord = token >= Tokenizer.marks && !b.isEmpty
         if isWord, !instead.allows(b) { return false }
         if let call { return ends || token == OutputParser.callEnd ? call.complete : (isWord || call.isText) && call.allows(b) }
-        if ends { return json!.complete }; if !tools.isEmpty, !started, token == OutputParser.callStart { return true }
+        if ends { return json!.complete }; if !tools.isEmpty, !started, token == OutputParser.callStart { return instead.ends }
         return isWord && json!.allows(b)
     }
     /// The likeliest of all tokens that may come next. The first byte rules out most of them.
@@ -471,10 +477,10 @@ struct Guide {
     }
     mutating func wrote(_ token: Int) {
         if call != nil { let b = tokenizer.bytes(of: token); instead.wrote(b); if token == OutputParser.callEnd { call = nil } else { call!.add(b) }; return }
-        if token == OutputParser.callStart, !tools.isEmpty { call = CallGuide(tools); if place == .inside { place = .free }; return }      // a call instead of the answer, or one from the reasoning
+        instead = Instead(); if token == OutputParser.callStart, !tools.isEmpty { call = CallGuide(tools); if place == .inside { place = .free }; return }      // a call instead of the answer, or one from the reasoning
         switch place {
         case .before: if token == OutputParser.thinkEnd { place = .inside }
-        case .inside: if !Dory.ends.contains(token) { started = true; json!.add(tokenizer.bytes(of: token)) }
+        case .inside: if !Dory.ends.contains(token) { let b = tokenizer.bytes(of: token); started = started || b.contains { $0 > 32 }; json!.add(b) }
         case .free: break
         }
     }

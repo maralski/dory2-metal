@@ -437,6 +437,15 @@ extension Picker {
     private func answer(_ s: String, _ schema: JSON) throws -> (passed: String, complete: Bool) {
         var g = try JSONGuide(.schema(schema)), passed: [UInt8] = []; for b in s.utf8 { if !g.allows([b]) { break }; g.add([b]); passed.append(b) }; return (String(decoding: passed, as: UTF8.self), g.complete)
     }
+    /// An answer begins with the first sign of its JSON, whatever the schema allows there. White space stays possible after it, before a value in a call, and where a call could begin instead.
+    @Test func anAnswerBeginsWithItsFirstSign() throws {
+        let one: JSON = ["type": "object", "properties": ["a": ["type": "integer"]], "required": ["a"]], some: [(JSON, String)] = [
+            (one, "{ \n\"a\" : 1\t}"), ([:], "[ ]"), ([:], "-1"), (["type": "array"], "[\n 1 ,\r\n{ } ]"), (["type": "string"], "\" a\""), (["type": "integer"], "12"), (["type": "number"], "-1.5"), (["type": ["boolean", "null"]], "null"), (["enum": ["a", 1]], "\"a\""),
+            (["anyOf": [["type": "array"], one, ["type": "integer"]]], "{\n\"a\": 1}"), (["$ref": "#/$defs/x", "$defs": ["x": ["anyOf": [one, ["type": "null"]]]]], "{ \"a\": 1 }")]
+        for (schema, s) in some { #expect(try answer(s, schema) == (s, true), "\(s)"); for blank in [" ", "\n", "\r", "\t"] { #expect(try answer(blank + s, schema) == ("", false), "\(blank.debugDescription) before \(s)") } }
+        var any = try JSONGuide(.json); let call = try JSONGuide(.json, space: true); #expect(any.allows(Array("{\n".utf8)) && !any.allows(Array("\n{".utf8)) && call.allows(Array("\n{".utf8))); any.add([123]); #expect(!any.inSpace); any.add([10]); #expect(any.inSpace)
+        let c = self.call("edit", ("path", "a"), ("edits", " \n []")); #expect(follow(c) == (c, true))
+    }
     /// An `enum` can have any number of words, here one for every country. Each of them can be written, and nothing else, not even the beginning of one. In an object and in a call, every eighth is enough, with the first, the 65th and the last.
     @Test func followsEveryWordOfALongList() throws {
         let words = (0..<249).map { "tag \($0)" }, one: JSON = ["enum": .array(words.map { .string($0) })], member: JSON = ["type": "object", "properties": ["tag": one], "required": ["tag"]], tools = [Self.list(of: one)]
@@ -515,6 +524,48 @@ extension Picker {
         var p = Picker(how, g), out: [UInt8] = [], n = 0
         while out.count < right.utf8.count, n < 9 { let token = p.pick(try scores(s), at: n, insteadOf: n == 0 ? insteadOf : nil).token; #expect(!p.doubts(token)); p.wrote(token); out += try #require(words).bytes(of: token); n += 1 }
         if let then { out += try #require(words).bytes(of: p.pick(try scores([(then, 5)]), at: n).token) }; return String(decoding: out, as: UTF8.self)
+    }
+    /// A guide for an answer in JSON, where the answer begins
+    private func atStart(_ tools: [Tool], _ thinking: Bool) throws -> Guide {
+        let t = try #require(words); var g = try #require(try Guide(.json, t, thinking: thinking, tools: tools)); if thinking { for i in t.encode("Hm.\n") + [OutputParser.thinkEnd] { #expect(g.allows(i)); g.wrote(i) } }; return g
+    }
+    /// The model wants to begin with a sentence. Line breaks are the likeliest thing that JSON would allow there, but after them it wants the same again. So it gets the bracket. It does not get a call either, even if that is likelier: it wants to answer.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`"), arguments: [false, true]) func aSentenceBecomesJSON(_ thinking: Bool) throws {
+        for tools in [[], [Self.run]] {
+            let g = try atStart(tools, thinking), wants: [(String, Float)] = [("France", 9), ("\n\n", -2), (" ", -3), ("{\"", -6)], bracket = try id("{\"")
+            for how in [Sampling.greedy] + (0..<20).map({ Sampling(seed: $0) }) { #expect(Picker(how, g).once(try scores(wants, [OutputParser.callStart: -4]), at: 9).token == bracket) }
+            #expect(try pick([("France", 9), ("\n\n", 5), (" ", -20), ("{", -30)], g) == "{")             // also if no bracket is among the likely words
+        }
+        #expect(try pick([("\n", 9), (" {\"", 5), ("{\"", 2)], atStart([], thinking)) == "{\"")             // without tools, there is no white space at all
+    }
+    /// Before a call, the model writes a line break. That must not end its chance to call, or it makes up what the function would have said.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`"), arguments: [false, true]) func aLineBreakCanBeginACall(_ thinking: Bool) throws {
+        let call = OutputParser.callStart, bracket = try id("{\""); var g = try atStart([Self.run], thinking); #expect(g.allows(call)); #expect(Picker(.greedy, g).once(try scores([("France", 5)], [call: 9]), at: 9).token == call)
+        #expect(try pick([("\n", 9), ("{\"", 2)], g) == "\n"); g.wrote(try id("\n")); #expect(g.allows(call)); #expect(Picker(.greedy, g).once(try scores([("\n", 5), ("{\"", 2)], [call: 9]), at: 9).token == call)
+        #expect(Picker(.greedy, g).once(try scores([("France", 9), ("\n", 5), ("{\"", 2)], [call: 6]), at: 9).token == bracket)               // it wants to answer after all
+        var a = g; a.wrote(call); #expect(try a.allows(id("\n")) && !a.allows(bracket)); g.wrote(bracket); #expect(!g.allows(call))
+    }
+    /// Inside the JSON, white space can stand in for a word that does not fit, but only once. After that, the model would want the same again, and in the end it would write line breaks up to the limit. If it wants white space itself, that is fine.
+    @Test(.enabled(if: words != nil, "needs the model's tokenizer; see `dory pull`")) func blanksStandInOnlyOnce() throws {
+        let t = try #require(words), schema: JSON = ["type": "object", "properties": ["a": ["type": "string"], "b": ["type": "integer"], "c": ["type": "array", "items": ["type": "string"]]], "required": ["a", "b", "c"]]
+        func after(_ s: String) throws -> Guide { var g = try #require(try Guide(.schema(schema), t, thinking: false, tools: [])); for i in t.encode(s) { #expect(g.allows(i)); g.wrote(i) }; return g }
+        let blanks: [(String, Float)] = [("\n", 4), (" ", 3.5), ("   ", 3)], x = "{\"a\": \"x\"", y = x + ", \"b\": 1, \"c\": [\"y\""
+        for how in [Sampling.greedy] + (0..<10).map({ Sampling(seed: $0) }) {
+            for (s, wrong, right) in [("{", "2", "\""), ("{\"a\"", ",", ":"), (x, "}", ","), (x + ", \"b\":", " \"", "1"), (x + ", \"b\": 1", "}", ","), (y, "}", "]"), (y + "]", ",", "}")] {
+                let wants = [(wrong, 9), (" -", 2), (right, 1)] + blanks; #expect(try ["\n", " ", "   "].contains(pick(wants, after(s), how)), "after \(s)")
+                for blank in ["\n", " ", "  \n"] { #expect(try pick(wants.filter { $0.0 != " -" }, after(s + blank), how) == right, "after \(s + blank)"); #expect(try pick([(right, -5), ("\n", 9)], after(s + blank), how) == "\n", "after \(s + blank)") }
+            }
+            #expect(try [" ", "   "].contains(pick([("\n", 9), ("x", -9)] + blanks.dropFirst(), after(x.dropLast() + "  "), how)))                       // in a text, blanks are words like others
+        }
+        var p = Picker(.greedy, try after(x)); for (wants, out) in [("}", "\n"), ("}", ","), ("\n", "\n"), ("\n", "\n"), ("2", "\"")] { let token = p.pick(try scores([(wants, 9), ("\n", 4), (",", 1), ("\"", 1)]), at: 9).token; #expect(try token == id(out)); p.wrote(token) }
+        // In a name and in a word of an `enum`, several blanks can be the only thing that fits. Then they come, whatever the model wants, also if the answer is nothing but such a word.
+        let word: JSON = ["enum": ["x  \u{1D539} "]], name = "a  \u{1D538}", object: JSON = ["type": "object", "properties": .object([.init(name, word)]), "required": [.string(name)]]
+        for tools in [[], [Self.run]] {
+            for (schema, whole) in [(word, "\"x  \u{1D539} \""), (object, "{\n\"a  \u{1D538}\"\n:\n\"x  \u{1D539} \"\n}")] {
+                var all = Picker(.greedy, try Guide(.schema(schema), t, thinking: false, tools: tools)), out: [UInt8] = []
+                for i in 0..<60 { let token = all.pick(try scores([("France", 9), ("\n", 5)]), at: i).token; if Dory.ends.contains(token) { break }; all.wrote(token); out += t.bytes(of: token) }; let text = String(decoding: out, as: UTF8.self); #expect(text == whole, "\(text.debugDescription)")
+            }
+        }
     }
     /// The guide while it corrects this word
     private func correcting(_ g: Guide, _ wrong: Int) -> Guide { var x = g; x.instead = g.inside(wrong); return x }

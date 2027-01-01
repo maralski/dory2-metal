@@ -261,9 +261,18 @@ struct ModelTests {
         for think in [false, true] {
             var r = ask("Describe France.", think: think); r.format = .schema(schema); let x = try await all(r), v = try JSON(parsing: x.text)
             #expect(v["name"]?.string?.contains("France") == true); #expect(v["continent"] == "Europe"); #expect(v["population_millions"]?.double != nil); #expect((2...3).contains(v["cities"]?.array?.count ?? 0)); #expect(v.object?.count == 4); #expect(x.reasoning.isEmpty == !think)
+            let t = x.answer.tokens; #expect(ModelTests.words.decode(Array(t[((t.lastIndex(of: OutputParser.thinkEnd) ?? -1) + 1)...])).hasPrefix("{"))                       // no blanks before it, although it would rather begin with a sentence
         }
         var r = ask("Give me the RGB values of orange as JSON."); r.format = .json; #expect(try JSON(parsing: try await all(r).text).object != nil)
         r = ask("Write a poem about snow, in plain text, without any JSON."); r.format = .schema(schema); r.sampling.temperature = 1.5; r.sampling.seed = 3; #expect((try JSON(parsing: try await all(r).text))["cities"] != nil)          // also against the model's will
+    }
+    /// With a tool and a format, the model decides by itself. The weather needs the tool, and nobody may make it up. What the tool says comes back in JSON, and so does the answer to a question that needs no tool.
+    @Test(arguments: [false, true]) func callsAToolOrFollowsASchema(_ think: Bool) async throws {
+        func form(_ name: String, _ type: String) -> AnswerFormat { .schema(["type": "object", "properties": .object([.init(name, ["type": .string(type)])]), "required": [.string(name)], "additionalProperties": false]) }
+        var r = ask("What is the weather in Oslo right now?", think: think); r.tools = [ModelTests.weather]; r.format = form("temperature_celsius", "number"); let x = try await all(r)
+        #expect(x.finish == .calls); #expect(x.text.isEmpty); #expect(x.calls.first?.arguments["city"]?.string?.contains("Oslo") == true)
+        r.input = .conversation([Message(.user, "What is the weather in Oslo right now?"), Message(.assistant, "", calls: x.calls), Message(.tool, #"{"temperature_c": -7, "sky": "snow"}"#)]); let y = try await all(r); #expect(y.calls.isEmpty); #expect(try JSON(parsing: y.text)["temperature_celsius"]?.double == -7)
+        r.input = .conversation([Message(.user, "What is the capital of France?")]); r.format = form("capital", "string"); let z = try await all(r); #expect(z.calls.isEmpty); #expect(try JSON(parsing: z.text)["capital"] == "Paris")
     }
     /// 20 kinds of teams with 20 kinds of leads each: that is too much, and it shows after the first brackets. The answer ends with an error then, not with JSON that looks right, and the next one is not affected.
     @Test func anAnswerThatCannotBeFollowedIsAnError() async throws {
